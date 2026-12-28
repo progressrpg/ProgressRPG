@@ -1,0 +1,469 @@
+# Plan: Retention features (login moment, reminders, streak badges)
+
+Planning only. No application code changes on this branch. Follows `planning-template.md`, with data model, API, frontend, tests, risks and tasks broken out per phase.
+
+Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1), #602 (replace Web Audio synthesis with assets, **open**, overlaps Phases 1 and 5), #816 and #817 (preferences and the 7-day inactivity email, shipped).
+
+**Goal:** give people reasons to come back even on days when they complete nothing. The audience has executive dysfunction, so showing up is the win, and nothing may imply they failed.
+
+---
+
+## 1. Summary
+
+| Phase | What ships | Depends on |
+|---|---|---|
+| 0. Count every visit | Opening the app counts as a login, not only typing a password | nothing |
+| 1. Login moment | Full-screen, once a day, skippable, with sound and a saved sound setting | 0 |
+| 2. Reminder emails | Opt-in, user-set time and frequency, auto-pause, click measurement | 0 |
+| 3. Streak badges | "Best streak" badge in the existing achievements | 0 |
+| 4. Streak rewards (later) | Free week or discount | 3 |
+| 5. Media player (later) | Background sounds | 1 (sound setting), #602 |
+
+**Phase 0 was not in the brief, but everything else depends on it.** The app currently records a login only when someone submits their password. "Remember me" sessions last 30 days, so someone who opens the app every day can have a broken streak, get no login moment, and be emailed on days they were here.
+
+**Approach:** extend what exists (`UserLogin`, `day_boundaries`, `ACHIEVEMENT_DEFINITIONS`, dynamic preferences, `SupportFlowModal`, Celery Beat scans). The only new models are two for reminders.
+
+---
+
+## 2. What already exists
+
+Findings come from reading the code; nothing was run.
+
+### Logins and streaks
+- `UserLogin` rows are created in two places: `CustomTokenObtainPairSerializer.validate` (password login) and the `user_logged_in` signal. **Token refresh, `/fetch_info/` and the email-confirmation sign-in create none.**
+- **Stale state bug.** `get_login_state` describes the *latest login row*, not today. If the last password login was three days ago, a remembered user can be told `streak_continues` with a streak of 0.
+- The first login of each day awards 10-20 XP through a `post_save` signal on `UserLogin`.
+- `UserLogin.days_logged_in` and `max_login_streak` already exist, so "total days" and "best streak" need no new queries.
+
+### Welcome modal
+- `useWelcomeMessageEffect` dedupes with `sessionStorage`, so every new tab can show it again (#809).
+- "Your login streak has been reset" exists in **two** places: `login_services.update_login_streak` and `WelcomeMessageScreen.tsx`. The backend string is never displayed: its only caller discards it.
+- It opens only on `/timer`, where `useActivityInput` is mounted. `/` redirects signed-in users there.
+
+### Sound and motion
+- `sounds.ts` synthesises tones. There is no mute setting.
+- `playChime` waits for `ctx.resume()` before playing. With no user gesture, a sound requested on page load is not dropped: it can play **at the user's next click**.
+- `_a11y.scss` neutralises CSS animation for reduced motion. It does **not** affect `framer-motion`, which is already installed and provides `useReducedMotion`.
+
+### Email
+- `inactivity_reminder_service` runs daily at 09:00 UTC and emails anyone at *exactly* 7 logical days of inactivity. It keeps no send record. It is off until `GameSettings.inactivity_reminders_enabled_from` is set.
+- Its copy, "We miss you", breaks the no-guilt rule.
+- **No email has an unsubscribe link.**
+- `send_email_to_users` cannot set headers. `_send_email_message` can, which `List-Unsubscribe` needs.
+- #817 rejected repeated reminders as conflicting with the "no individual pressure" principle. Phase 2 is compatible only because the user opts in and chooses the schedule. That is a main reason to keep it opt-in.
+
+### Settings and time
+- `/me/preferences/` exposes **booleans only**. A new boolean appears on the Preferences tab with no extra API work.
+- `progression/day_boundaries.py` is the single definition of a day: the user's time zone plus `day_start_time` (default 02:00).
+- `CustomUser.timezone` defaults to UTC. Registration sends the browser's zone, but older accounts may still be on UTC.
+- Celery runs in UTC. `CELERY_TIMEZONE = "Europe/London"` in `celery.py` is a plain module variable and has no effect.
+
+### Analytics
+- `RouteChangeTracker` sends `pathname + search` to Google Analytics, so a tracking key in a URL would leak there unless it is stripped first.
+
+---
+
+## 3. Answers to "check and propose"
+
+### 3.1 Reminders and the 7-day inactivity email
+**Proposal: anyone with reminders switched on never gets the inactivity email, including while reminders are paused.**
+
+| User | Scheduled reminders | 7-day email |
+|---|---|---|
+| Never set up reminders | No | Yes, if that preference is on |
+| Reminders on | Yes | No |
+| Reminders on, auto-paused | No | No |
+| Reminders turned off in settings | No | Yes, if that preference is on |
+| Unsubscribed by email link | No | No (the link turns both off) |
+
+- It is one extra exclusion in `send_due_reminders()`. It applies only while the global reminder switch is on, so turning reminders off globally does not silence both.
+- Paused users stay excluded: a pause means "we have gone quiet", and a different email should not break that.
+- *Alternative:* retire the 7-day email. Rejected, because it is the only contact for people who never opt in.
+
+### 3.2 Scheduling for per-user times and time zones
+**Proposal: store `next_send_at` (UTC, indexed) per user and scan for due rows every 5 minutes.**
+
+- Compute it from local wall-clock time each time, never by adding 24 hours, so daylight-saving changes do not shift it.
+- Recompute when the user changes frequency, send time, time zone or `day_start_time`.
+- If a slot is more than 3 hours late (worker outage), skip to the next one rather than sending at an odd hour.
+- *Alternative: one delayed Celery task per user.* Rejected for the reason in the waitlist nudge plan: production Redis uses `allkeys-lru` and can evict long-held tasks.
+- *Alternative: compute every user's local time on every scan.* Simpler schema, but it reads every user 288 times a day on a worker with concurrency 1.
+
+### 3.3 Do streaks and reminders define "a day" the same way?
+**They will if reminders use `logical_date_for`. Four details matter:**
+
+1. **Missing visits.** Both would be wrong for remembered sessions until Phase 0 ships.
+2. **Reminder times before the day starts.** With a 02:00 day start, a 01:00 reminder belongs to the *previous* day. The skip check must use the logical day containing the send slot, not the calendar date.
+3. **Setting changes.** Login rows keep the date stamped at the time, while the inactivity service recalculates from timestamps. Reminders should read the stamped `logical_date`. A time zone change can blur one day, which is acceptable.
+4. **Metrics differ.** `track_user_session` uses UTC dates. Do not build reminder reporting on `DailyEngagementSnapshot`.
+
+#809 says "calendar day". Implement it as the logical day.
+
+### 3.4 People who log in without an email prompt
+**Proposal: treat them exactly the same in the product, skip that day's email, and separate them only in reporting.**
+
+- Same login moment, XP, streak and badges. Nothing suggests an email was expected.
+- A visit resets the auto-pause clock, whether or not it came from an email.
+- Do not change their schedule automatically. They chose it, and silent changes are confusing.
+
+Each user-day falls into one reporting group, derived from existing rows:
+
+| Group | Rule |
+|---|---|
+| Clicked | Reminder clicked that logical day |
+| Returned without clicking | Reminder sent, then first visit later that day, no click |
+| Unprompted | Visited with no reminder sent beforehand that day |
+| Did not return | Reminder sent, no visit that day |
+
+**Limit:** this shows correlation, not cause. Reminders go only to people who have not yet visited that day, so comparing "reminded" with "unprompted" is biased. Comparing copy variants is fair because they are assigned at random. Proving that reminders work needs a holdout (question 9).
+
+---
+
+## 4. Phase 0: Count every visit
+
+### Data model and migrations
+- `UserLogin.source`: `password`, `visit` or `backfill`. Give it a **database-level default** (`db_default`). Migrations run before the old web process is replaced, so a plain NOT NULL column would break logins during the deploy.
+- Optional backfill (question 2): add `backfill` rows for days with a **timer** activity but no login. Exclude `manual` activities, which can be logged for days the user was not here.
+
+### API
+- New `record_daily_visit(user)` in `login_services.py`: if no login exists for the current logical day, create one with `source=visit`. The existing signal then awards the daily XP.
+- `FetchInfoAPIView` calls it **before** `get_login_state`. That also fixes the stale state, because the latest login is then always today's.
+- **Lock the user row** while checking and creating. Two tabs opening together would otherwise both count as first and award XP twice.
+- `POST /me/record_visit/` for tabs left open overnight. It calls the same function and returns the login fields only.
+
+### Frontend
+- `fetch_info` also returns `logical_day_ends_at`. When a tab becomes visible after that time, call `record_visit`.
+- Do not re-run the full bootstrap for this: it sets the global loading state and reloads the timer.
+
+### Tests
+- A remembered session with no password login gets one login row per logical day.
+- Repeat and concurrent calls create one row and award XP once.
+- Visits either side of `day_start_time` land on the right days.
+- A password login followed by `fetch_info` creates no second row.
+- An email-confirmation sign-in gets day 1 of its streak.
+- Backfill awards no XP and never lowers a streak.
+
+### Risks
+- **Economy:** remembered users start receiving daily login XP. Intended, but worth a release note.
+- **Do not hook into token refresh.** Access tokens last 5 minutes and background tabs poll, so an unattended tab would count as a visit.
+- **Backfill:** use `bulk_create` so the XP signal does not fire. `timestamp` is `auto_now_add`, so set it with a follow-up update.
+
+### Tasks
+1. **0.1** Add `UserLogin.source`, `record_daily_visit`, and the call in `fetch_info`.
+2. **0.2** Add `record_visit` and the open-tab day rollover.
+3. **0.3** Backfill migration, if approved.
+
+---
+
+## 5. Phase 1: Login moment
+
+### Experience
+1. On the first visit of the day, `/timer` opens a full-screen scene in grey.
+2. One large button, "Charge up". Pressing it sweeps the scene into colour over about 2 seconds with a rising charging sound.
+3. It settles on the message, today's XP, and the existing "Start" and "Get support" buttons. If a timer is already running or paused, show "Continue" instead.
+4. "Skip", Escape and a sound toggle are available throughout.
+
+**Why a button rather than autoplay?** Browsers block sound until the user interacts, and remembered users arrive without interacting. Autoplay would leave most of them with silence. The cost is one extra tap (question 3).
+
+### Copy
+
+| State | Message direction |
+|---|---|
+| First ever | "Welcome to Progress RPG. Let's get started!" |
+| Streak continues | "That's 4 days in a row." |
+| Streak broken | "You've shown up on 23 days." No mention of a streak, gap or reset |
+| Fallback | "Welcome back! You showed up today." |
+
+### Data model and migrations
+- `Player.login_moment_seen_on`: nullable date (logical day).
+- *Alternative:* `localStorage`, as #809 suggests. Rejected because phone and laptop would each show it.
+- `sound__sound_effects`: a new `BooleanPreference`, no migration. Default on, which matches today's behaviour.
+
+### API
+- `fetch_info` and `record_visit` add `days_logged_in` and `show_login_moment`. `fetch_info` also adds `sound_effects_enabled`, so the setting is known before the first sound.
+- `POST /me/login_moment_seen/` sets today's logical date. Call it when the moment **opens**, so a reload does not repeat it.
+- Keep the internal `streak_reset` value: users never see it, and renaming it would couple the separate frontend and backend deploys.
+- Delete the unused backend message function rather than rewording it.
+
+### Frontend
+- Extend the existing `WELCOME_MESSAGE` screen in `SupportFlowModal` with a full-screen size, so support navigation, focus trapping and focus return are reused. Coming back from the support menu shows the finished state, not a replay.
+- Gate on `show_login_moment` and remove the `sessionStorage` key.
+- Do not open it over the tutorial, which auto-opens for new users and for unseen steps.
+- **Animation:** fade a colour layer in over a grey layer. Animating a `grayscale()` filter full-screen is slow on low-end phones.
+- **Reduced motion:** use `useReducedMotion`. Pressing the button swaps straight to colour, with no sweep, scaling or particles. Sound still follows its own setting.
+- **Sound:** add `playChargingSound()` to `sounds.ts`, returning a stop function for Skip. If audio is not running at that moment, **drop the sound** instead of queueing it.
+- Apply the sound setting inside `sounds.ts` so all three sounds respect it.
+- Put the scene behind a `login_moment` feature flag, testers first. Copy and once-a-day fixes ship to everyone.
+
+### Tests
+- Backend: shown once per logical day across devices; correct after a day rollover; `days_logged_in` returned; preference saved.
+- Vitest: each message state; no "reset", "lost" or "missed" wording; Skip and Escape; reduced-motion path; sound off; sound dropped when audio is suspended; waits for the tutorial.
+- Playwright: one spec for show, skip, reload, not shown again. One axe check on the open moment.
+- Existing tests to update: welcome-message cases in `SupportFlowModal`, `useActivityInput`, `ActivityInput` and `UnifiedTimerHome`, plus the bootstrap mocks.
+
+### Risks
+- **Artwork:** the repo has no illustration to colour in (question 4).
+- **It becomes a chore:** keep it under 3 seconds, and never delay the Start button after Skip.
+- **Sensory load:** no flashing, a gentle volume ramp, and a visible mute.
+- **#602:** a third synthesised sound adds to that migration. Record its note spec in the issue.
+
+### Tasks
+1. **1.1** Replace the streak-reset copy, add `days_logged_in`, delete the unused backend messages.
+2. **1.2** Server-driven once-a-day gate (closes #809).
+3. **1.3** Sound preference, applied to the existing sounds.
+4. **1.4** Full-screen scene, skip and reduced motion, behind the flag.
+5. **1.5** Charging sound and in-scene mute.
+6. **1.6** Tester feedback, then enable for all.
+
+---
+
+## 6. Phase 2: Reminder emails
+
+### Data model and migrations
+
+**`ReminderSchedule`** (one per user; no row means "never decided")
+
+| Field | Purpose |
+|---|---|
+| `enabled` | Off by default |
+| `interval_days` | 1, 2, 3 or 7 |
+| `send_time` | Local wall-clock time |
+| `next_send_at` | UTC, indexed, null when off or paused |
+| `paused_at` | Set by auto-pause |
+| `engaged_from` | Date enabled or resumed, so the pause clock starts fresh |
+
+**`ReminderEmail`** (one per email)
+
+| Field | Purpose |
+|---|---|
+| `user`, `logical_date` | Unique together: at most one reminder per day |
+| `key` | Random, unique, from `secrets.token_urlsafe(32)` |
+| `subject_variant`, `body_variant` | Stable copy IDs |
+| `sent_at` | Set after the mail server accepts it |
+| `clicked_at` | First click only |
+
+**Other fields**
+- `GameSettings.reminder_emails_enabled` (default off) and `reminder_pause_after_days` (default 14). Add both to the admin `fieldsets`; the existing inactivity field was missed there at first.
+- `CustomUser.email_unsubscribe_token`: nullable, unique, created when first needed. Separate from the click key, so old unsubscribe links survive pruning of reminder rows, and the inactivity email can use it too.
+
+*Alternative:* store schedule fields as dynamic preferences. Rejected, because the scan needs an indexed query and that API handles only booleans.
+
+### How a send works
+1. Every 5 minutes, select due rows with `select_for_update(skip_locked=True)`, matching the waitlist service. This prevents overlapping scans from claiming the same row.
+2. Work out the slot's logical day, then, in order:
+   - More than 3 hours late: skip.
+   - Account inactive or pending deletion: skip.
+   - Already visited that logical day: skip.
+   - Quiet for `reminder_pause_after_days` or more: pause and stop.
+   - Otherwise: create the `ReminderEmail` and queue the send after commit.
+3. Set `next_send_at` to the next slot in every case except a pause.
+4. The send task takes only the reminder ID, so no address sits in Redis. It **re-checks** for a visit, opt-out or stale slot, sends, then sets `sent_at`. If `sent_at` is already set, it does nothing.
+
+**Auto-pause:** quiet days are counted from the latest of last visit, last click and `engaged_from`. The next visit resumes reminders automatically (question 6).
+
+**Delivery guarantee:** if the worker dies between sending and saving `sent_at`, a retry could send twice. This is rare and accepted.
+
+### Copy rotation
+- Keep subjects and bodies in one Python file with permanent IDs. **Changed wording gets a new ID**, or results mix.
+- Pick each at random, excluding the one that user received last. A fixed order would confuse variant with timing.
+- Use one shared `.txt` and `.html` template for layout.
+- Start with about 4 subjects and 4 bodies. More would spread a small user base too thinly to compare.
+- Tone examples: "Your village is here when you want it", "One tiny thing, if you fancy it". Never "we miss you", streak counts, or days since the last visit.
+
+### Links and click recording
+- Link: `FRONTEND_URL/?r=<key>`, which already redirects signed-in users to `/timer`.
+- On startup, before Google Analytics and the router load, read `r`, hold it in memory and **remove it from the URL**. This prevents the leak to analytics and survives the redirect to login.
+- Record the click once the page has loaded, is visible, and either 2 seconds have passed or the user has interacted. Simple link scanners never run the script. Some scanners run a full browser, so treat clicks as approximate.
+- The key only marks its own row as clicked. It is never exchanged for a session.
+
+### API
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `GET/PATCH /me/reminder_settings/` | User | Recomputes `next_send_at`. PATCH returns `503` when globally off, per `CLAUDE.md` |
+| `POST /reminders/click/` | None | Always `204`, so it reveals nothing about valid keys |
+| `POST /reminders/unsubscribe/` | Token | Used by the confirmation page. Always `204` |
+| `POST /reminders/unsubscribe/<token>/` | Token | For the mail client's one-click button |
+
+- Click and unsubscribe must keep working when reminders are globally off.
+- Add `List-Unsubscribe` and `List-Unsubscribe-Post` headers. They need the public **API** address, and I found no setting for one, so a new environment variable is likely.
+- Email unsubscribe turns off reminders **and** the inactivity email.
+- Changing `timezone` or `day_start_time` through `/me/user_settings/` must also recompute `next_send_at`.
+
+### Frontend
+- "Reminders" section on the Preferences tab: on/off, frequency, time, the time zone in use, and next send time. When paused, say "Paused while you were away" with a resume button.
+- When enabling, ask the user to confirm the time zone if the browser's differs, reusing the existing hint. This matters most for older accounts on UTC.
+- `/unsubscribe/:token` page with one **button**. Never unsubscribe on page load, because scanners open links.
+- One quiet invitation in the finished login moment, shown only when no schedule row exists. "No thanks" creates a disabled row, so it never returns.
+
+### Changes to the existing inactivity email
+- Exclude users with reminders on (3.1).
+- Add the unsubscribe link and headers.
+- Replace "We miss you" and "in case you'd forgotten" with neutral copy.
+
+### Privacy
+- Add reminders and click measurement to the privacy policy, in both `docs/legal/privacy-policy.md` and `PrivacyPolicyPage.tsx`.
+- `perform_account_wipe` keeps the user row, so it must explicitly delete both reminder tables' rows and clear the unsubscribe token.
+- Include reminder settings and history in the user data download.
+- Keep offers out of reminders. Promotional content may change the legal basis (question 11).
+
+### Tests
+- **Next slot:** time zones, both daylight-saving changes, send times before `day_start_time`, setting changes, no second email on a day already emailed.
+- **Scan:** each skip rule, late slot, pause at exactly x days, resume on visit, fresh clock on enabling, global switch off, overlapping scans.
+- **Send task:** visit between queueing and sending, retry after success, headers present, key not derived from user data.
+- **Coexistence:** every row of the table in 3.1.
+- **Click:** first click wins, unknown key gives `204`, key gives no access.
+- **Unsubscribe:** page load changes nothing, one-click works without cookies, works when globally off.
+- **Copy:** every subject and body pair renders; no banned phrases.
+- **Frontend:** key removed before analytics runs; click sent once and only when visible; settings form; unsubscribe page.
+- **Account:** wipe and data download cover the new rows.
+
+### Risks
+- **Morning bursts:** many users will pick 09:00, and the single worker also runs timer jobs every 30 seconds. Keep one task per email, watch queue delay, and check Resend's current limits before launch.
+- **Resend click tracking:** if enabled, it rewrites links and adds a second tracker. Confirm it is off.
+- **Rate limiting:** existing endpoints limit by `ip`, and I found no proxy-header setting. Behind Render that may group all visitors together. Check before copying the pattern to click or unsubscribe.
+- **Staggered deploys:** `web` migrates before the workers update. Keep migrations additive and leave the switch off until all three services are healthy.
+- **Removing the schedule later:** Beat's database scheduler keeps old entries after they leave the code, so delete them in the admin too.
+
+### Tasks
+1. **2.1** Inactivity email: neutral copy, unsubscribe token, endpoints, page and headers. *Worth shipping even without the rest.*
+2. **2.2** Reminder models, `GameSettings` fields, admin, account wipe and data download.
+3. **2.3** Next-slot calculation with its tests. No sending yet.
+4. **2.4** Settings API, plus recompute on time zone and day-start changes.
+5. **2.5** Copy file, templates and send task.
+6. **2.6** Scan, auto-pause, resume, inactivity exclusion and Beat entry. Switch stays off.
+7. **2.7** Click endpoint and frontend key handling.
+8. **2.8** Preferences section.
+9. **2.9** Privacy policy, then a staging test with real inboxes.
+10. **2.10** Enable. Add the login-moment invitation.
+11. **2.11** Read-only admin report: sent, clicked and same-day returns by variant, plus the groups in 3.4.
+
+---
+
+## 7. Phase 3: Streak badges
+
+### Decision: use best streak, not current streak
+Achievements are calculated live from a value. A badge based on the *current* streak would **disappear when the streak breaks**, which is loss framing. `max_login_streak` never goes down.
+
+### Data model and migrations
+None.
+
+### API
+- Add a `streak` entry to `ACHIEVEMENT_DEFINITIONS`: label "Best streak", thresholds 3, 7, 14, 30, 100 (five, to match `TIER_COLORS`).
+- Add `player.user.max_login_streak` to the values. It shares the cached login query that `login_streak` already uses.
+- The serializer shape is unchanged.
+- Recommended companion: a "Days shown up" badge from `days_logged_in`, thresholds 5, 20, 50, 150, 365. It rewards irregular attendance, which suits this audience better than streaks alone (question 7).
+
+### Frontend
+- Badges render from the API, so they appear automatically in the Infobar and on the Account page.
+- Add a days unit to `formatAchievementValue`, so the tooltip reads "3 days to next tier".
+- Check the Infobar row at mobile width with 4 or 5 badges.
+
+### Tests
+- The badge keeps its tier after a streak breaks. This is the key test.
+- Threshold boundaries, and a user with no logins.
+- No extra login query per player.
+- Existing tests to update: `PlayerAchievementGoalsTest` builds players without a `user`, and three tests in `users` and `api` expect exactly 3 achievements.
+- Vitest for the days unit.
+
+### Risks
+- Before Phase 0, best streaks are too low for remembered users. Backfill narrows the gap but cannot recover days with no activity.
+- Badges are not stored, so there is no "just earned" moment. Phase 4 needs stored awards; do not add them here.
+
+### Tasks
+1. **3.1** Best streak badge, days unit and test updates.
+2. **3.2** "Days shown up" badge, if approved.
+
+---
+
+## 8. Phase 4 (later): Streak rewards
+
+Outline only. Re-plan before building, and check Stripe's current documentation then.
+
+- **Data model:** `StreakReward` with user, milestone, kind, `granted_at`, `expires_at`, `redeemed_at` and a Stripe reference. Unique on user and milestone, so each is granted once.
+- **Free week, non-subscribers:** grant it locally, and have `is_premium` check for an active grant. **Do not create a `UserSubscription` row.** `has_previous_subscription` counts any row, so that would cost the user their normal free trial, and Stripe sync could deactivate it.
+- **Subscribers:** use a Stripe discount or account credit. Extending `trial_end` would make them look like trial users and trigger trial emails.
+- **API:** list rewards and claim one. Claiming must be idempotent.
+- **Frontend:** a reward card on the Account page with a plain expiry date and no countdown.
+- **Tests:** granted once, claimed once, trial eligibility unchanged, expiry, Stripe failure, every `is_premium` consumer including the admin filter in `users/filters.py`.
+- **Risks:** time zone changes or multiple accounts used to farm rewards; a paid reward for unbroken streaks makes breaking one hurt more. Prefer total days as the trigger.
+- **Tasks:** 4.1 model and granting; 4.2 local premium grant; 4.3 claim UI; 4.4 Stripe discount for subscribers.
+
+---
+
+## 9. Phase 5 (later): Media player
+
+Outline only.
+
+- **Data model:** none at first. A fixed track list in code, with volume and last track in `localStorage`. Add these keys to `clearUserPreferences`.
+- **API:** none. **Do not use `StoredFile`:** it holds files in PostgreSQL and reads them fully into memory, and the database has a 1 GB disk.
+- **Hosting:** static files for a few short loops, object storage for a larger library.
+- **Frontend:** one looping audio element mounted above the routes so it survives navigation, with play/pause, track and volume. Never autoplay. Keep it separate from the sound-effects setting.
+- **Tests:** continues across routes, stops on logout, keyboard and screen-reader controls, load failure.
+- **Risks:** audio licensing, mobile background playback limits, data use, and overlap with #602. Agree one audio approach there first.
+- **Tasks:** 5.1 audio approach with #602; 5.2 player and 2-3 loops; 5.3 saved volume and track; 5.4 more tracks.
+
+---
+
+## 10. Files likely to change
+
+| File | Phase | Why |
+|---|---|---|
+| `users/models.py`, `users/migrations/` | 0, 1, 2 | Login source, seen date, unsubscribe token, reminder models |
+| `users/services/login_services.py` | 0, 1 | Visit recording; remove old messages |
+| `users/services/reminder_service.py` (**new**) | 2 | Next slot, scan, pause. Different rules from the inactivity service |
+| `users/reminder_copy.py` (**new**) | 2 | Copy variants |
+| `users/services/inactivity_reminder_service.py` | 2 | Exclusion, copy, unsubscribe |
+| `users/tasks.py`, `progress_rpg/celery.py` | 2 | Scan task, send task, schedule; account wipe |
+| `users/dynamic_preferences_registry.py` | 1 | Sound setting |
+| `users/achievements.py` | 3 | Badge definitions |
+| `core/models.py`, `core/admin.py`, `core/migrations/` | 2 | Global switch and pause length |
+| `api/views.py`, `api/serializers.py`, `api/urls.py` | 0, 1, 2 | Endpoints and `fetch_info` fields |
+| `templates/emails/` | 2 | Reminder template (**new**), inactivity copy |
+| `frontend/src/hooks/useBootstrapGameData.ts`, `context/GameContext.tsx`, `types/` | 0, 1 | New fields and day rollover |
+| `frontend/src/components/SupportFlow/`, `ActivityInput/useActivityInput.ts` | 1 | Login moment and gate |
+| `frontend/src/utils/sounds.ts` | 1 | Charging sound and setting |
+| `frontend/src/main.tsx`, `utils/reminderClick.ts` (**new**) | 2 | Capture and remove the key |
+| `frontend/src/pages/Account/`, unsubscribe page (**new**), `routes/` | 2 | Settings and unsubscribe |
+| `frontend/src/components/Achievements/achievementUtils.ts` | 3 | Days unit |
+| `docs/legal/privacy-policy.md`, `PrivacyPolicyPage.tsx` | 2 | Disclosure |
+
+Documentation note: `CLAUDE.md` points to `docs/internal/`, which does not exist. The files are in `docs/architecture/` and `docs/operations/`.
+
+---
+
+## 11. Recommended order
+
+1. **0.1, 0.2** so data starts improving at once.
+2. **1.1, 1.2** to remove the reset message and close #809.
+3. **2.1** for unsubscribe and neutral copy.
+4. **3.1**, small and high value once visits are counted. After 0.3 if backfill is approved.
+5. **1.3 to 1.6**, the login moment.
+6. **2.2 to 2.11**, reminders.
+7. Phases 4 and 5, re-planned separately.
+
+During development, run only the relevant test files. Ask the maintainer to run the full Vitest and Playwright suites.
+
+---
+
+## 12. Open questions
+
+**Needed before Phase 0 or 1**
+1. Should opening the app count as a login for streaks and daily XP? *Recommended: yes. The rest of the plan assumes it.*
+2. Should past timer activity be used to fill in missing login days? *Recommended: yes, once, with no XP awarded.*
+3. Is a "Charge up" tap acceptable, or should the moment autoplay, usually silently? *Recommended: tap.*
+4. What should turn from grey to colour (village, character, abstract scene), and who supplies the art?
+5. Login XP falls from up to 20 back to 10 when a streak breaks. Keep that, or make the bonus never drop? *Recommended: never drop, as it is a hidden loss.*
+
+**Needed before Phase 2 or 3**
+
+6. After an auto-pause, should reminders resume when the person returns? *Recommended: yes, with a short note in settings.*
+7. Add the "Days shown up" badge alongside best streak? *Recommended: yes.*
+8. Confirm the defaults: opt-in; daily, every 2 days, every 3 days or weekly; 09:00; pause after 14 days, set by you for everyone rather than by each user.
+9. Do you want a holdout, such as skipping 10% of reminders at random? It is the only way to show reminders cause returns, but some people would miss emails they asked for. *Recommended: not at launch.*
+10. How long should reminder send and click records be kept? *Recommended: 12 months.*
+11. Can someone qualified check the privacy wording and email consent rules, especially before any offers go out by email?
+
+**Later**
+
+12. Should Phase 4 rewards trigger on streaks or on total days? *Recommended: total days.*
