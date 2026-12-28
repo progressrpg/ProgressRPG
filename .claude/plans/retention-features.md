@@ -13,7 +13,7 @@ Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1
 | Phase | What ships | Depends on |
 |---|---|---|
 | 0. Count every visit | Opening the app counts as a login, not only typing a password | nothing |
-| 1. Login moment | Full-screen, once a day, plays by itself, skippable. No sound for now | 0 |
+| 1. Login moment | The whole page fades from grey to colour, once a day, by itself, skippable. No sound for now | 0 |
 | 2. Reminder emails | On by default, user-set time and frequency, auto-pause, click measurement | 0 |
 | 3. Streak badges and bonuses | "Best streak" badge in the existing achievements, plus milestone XP | 0 |
 | 4. Streak rewards (later) | Free week or discount | 3 |
@@ -22,6 +22,7 @@ Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1
 ### Decisions from review
 - Opening the app counts as a login for streaks and daily XP.
 - Past timer activity fills in missing login days, once, with no XP.
+- The login moment changes only the **existing page's colours**, from greyscale to normal. No new scene or artwork.
 - The login moment plays by itself, with no tap. The charging sound **and its on/off setting** move to Phase 5.
 - Daily login XP stays as it is, including the return to base XP after a break. Bonuses for **reaching** streak milestones are added instead (Phase 3). Repairing a broken streak is out of scope.
 - The first login of the day always triggers the login moment, even with a timer running. It can be skipped but not turned off.
@@ -169,12 +170,10 @@ Each user-day falls into one reporting group, derived from existing rows:
 ## 5. Phase 1: Login moment
 
 ### Experience
-1. On the first visit of the day, `/timer` opens a full-screen scene in grey.
-2. It sweeps into colour by itself over about 2 seconds. No tap is needed.
-3. It settles on the message, today's XP, and the existing "Start" and "Get support" buttons. If a timer is already running or paused, show "Continue" instead.
-4. "Skip" and Escape work throughout.
-
-**The scene:** the artwork is undecided (question 4). Build the first version as an abstract scene drawn in code, such as a sunrise over simple hills, in its own component. That needs no artist, does not block the phase, and can be swapped for real art later.
+1. On the first visit of the day, `/timer` loads in greyscale.
+2. The page fades to its normal colours over about 2 seconds, by itself.
+3. The existing welcome modal then opens with the message, today's XP, and the "Start" and "Get support" buttons. If a timer is already running or paused, show "Continue" instead.
+4. A "Skip" button, a click anywhere or Escape ends the fade and goes straight to the message.
 
 ### Copy
 
@@ -196,12 +195,15 @@ Each user-day falls into one reporting group, derived from existing rows:
 - Delete the unused backend message function rather than rewording it.
 
 ### Frontend
-- Extend the existing `WELCOME_MESSAGE` screen in `SupportFlowModal` with a full-screen size, so support navigation, focus trapping and focus return are reused. Coming back from the support menu shows the finished state, not a replay.
+- Keep the existing `WELCOME_MESSAGE` screen and modal at their current size. Add one small component for the fade, which opens the modal when it ends. Returning from the support menu does not replay it.
 - Gate on `show_login_moment` and remove the `sessionStorage` key.
 - If the tutorial is open (new users, unseen steps), wait and show the moment when it closes.
-- **Animation:** fade a colour layer in over a grey layer. Animating a `grayscale()` filter full-screen is slow on low-end phones.
-- **Reduced motion:** use `useReducedMotion`. Show the finished colour scene straight away, with no sweep, scaling or particles.
-- Put the scene behind a `login_moment` feature flag, testers first. Copy and once-a-day fixes ship to everyone.
+- **Animation:** place a fixed overlay with `backdrop-filter: grayscale(1)` over the page and fade its opacity to 0, then remove it.
+- *Alternative:* `filter: grayscale()` on the app container. Rejected, because a filter on a parent changes how `position: fixed` children are placed, which could shift the page layout.
+- Show the overlay from the first paint of the page, so it does not flash colour, then grey, then colour.
+- Browsers without `backdrop-filter` skip the fade and show the message.
+- **Reduced motion:** use `useReducedMotion`. Skip the fade and open the message with the page already in colour.
+- Put the fade behind a `login_moment` feature flag, testers first. Copy and once-a-day fixes ship to everyone.
 
 ### Tests
 - Backend: shown once per logical day across devices; correct after a day rollover; `days_logged_in` returned.
@@ -210,14 +212,15 @@ Each user-day falls into one reporting group, derived from existing rows:
 - Existing tests to update: welcome-message cases in `SupportFlowModal`, `useActivityInput`, `ActivityInput` and `UnifiedTimerHome`, plus the bootstrap mocks.
 
 ### Risks
-- **Artwork:** the repo has no illustration to colour in. The abstract scene is a stand-in, so get tester feedback on it.
-- **It becomes a chore:** keep it under 3 seconds, and never delay the Start button after Skip.
+- **Too subtle:** if the page has little colour, the fade may be hard to notice. Check early with testers.
+- **Performance:** a full-page `backdrop-filter` can stutter on low-end phones. Test on one, and shorten the fade if needed.
+- **It becomes a chore:** keep it to about 2 seconds, and never delay the message after Skip.
 - **Sensory load:** no flashing, and gentle colour changes, since it plays without being asked.
 
 ### Tasks
 1. **1.1** Replace the streak-reset copy, add `days_logged_in`, delete the unused backend messages.
 2. **1.2** Server-driven once-a-day gate (closes #809).
-3. **1.3** Full-screen scene, skip and reduced motion, behind the flag.
+3. **1.3** Greyscale-to-colour fade, skip and reduced motion, behind the flag.
 4. **1.4** Tester feedback, then enable for all.
 
 ---
@@ -497,4 +500,3 @@ Original numbers are kept. Everything not listed is decided.
 
 20. Success measure: more new users visiting on 3 or more days in their second week.
 12. Phase 4 rewards trigger on total days, not streaks.
-4. The login moment starts with the abstract scene. Long-term artwork is undecided.
