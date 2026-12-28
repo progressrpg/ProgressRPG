@@ -2,7 +2,7 @@
 
 Planning only. No application code changes on this branch. Follows `planning-template.md`, with data model, API, frontend, tests, risks and tasks broken out per phase.
 
-Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1), #602 (replace Web Audio synthesis with assets, **open**, overlaps Phases 1 and 5), #816 and #817 (preferences and the 7-day inactivity email, shipped).
+Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1), #602 (replace Web Audio synthesis with assets, **open**, overlaps Phase 5), #816 and #817 (preferences and the 7-day inactivity email, shipped).
 
 **Goal:** give people reasons to come back even on days when they complete nothing. The audience has executive dysfunction, so showing up is the win, and nothing may imply they failed.
 
@@ -13,11 +13,17 @@ Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1
 | Phase | What ships | Depends on |
 |---|---|---|
 | 0. Count every visit | Opening the app counts as a login, not only typing a password | nothing |
-| 1. Login moment | Full-screen, once a day, skippable, with sound and a saved sound setting | 0 |
+| 1. Login moment | Full-screen, once a day, plays by itself, skippable. No sound for now | 0 |
 | 2. Reminder emails | Opt-in, user-set time and frequency, auto-pause, click measurement | 0 |
-| 3. Streak badges | "Best streak" badge in the existing achievements | 0 |
+| 3. Streak badges and bonuses | "Best streak" badge in the existing achievements, plus milestone XP | 0 |
 | 4. Streak rewards (later) | Free week or discount | 3 |
-| 5. Media player (later) | Background sounds | 1 (sound setting), #602 |
+| 5. Sound (later) | Charging sound, saved sound setting, background media player | #602 |
+
+### Decisions from review
+- Opening the app counts as a login for streaks and daily XP.
+- Past timer activity fills in missing login days, once, with no XP.
+- The login moment plays by itself, with no tap. The charging sound **and its on/off setting** move to Phase 5.
+- Daily login XP stays as it is, including the return to base XP after a break. Milestone bonuses are added instead (Phase 3).
 
 **Phase 0 was not in the brief, but everything else depends on it.** The app currently records a login only when someone submits their password. "Remember me" sessions last 30 days, so someone who opens the app every day can have a broken streak, get no login moment, and be emailed on days they were here.
 
@@ -123,7 +129,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 ### Data model and migrations
 - `UserLogin.source`: `password`, `visit` or `backfill`. Give it a **database-level default** (`db_default`). Migrations run before the old web process is replaced, so a plain NOT NULL column would break logins during the deploy.
-- Optional backfill (question 2): add `backfill` rows for days with a **timer** activity but no login. Exclude `manual` activities, which can be logged for days the user was not here.
+- One-off backfill: add `backfill` rows for days with a **timer** activity but no login. Exclude `manual` activities, which can be logged for days the user was not here.
 
 ### API
 - New `record_daily_visit(user)` in `login_services.py`: if no login exists for the current logical day, create one with `source=visit`. The existing signal then awards the daily XP.
@@ -151,7 +157,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 ### Tasks
 1. **0.1** Add `UserLogin.source`, `record_daily_visit`, and the call in `fetch_info`.
 2. **0.2** Add `record_visit` and the open-tab day rollover.
-3. **0.3** Backfill migration, if approved.
+3. **0.3** Backfill migration.
 
 ---
 
@@ -159,11 +165,11 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 ### Experience
 1. On the first visit of the day, `/timer` opens a full-screen scene in grey.
-2. One large button, "Charge up". Pressing it sweeps the scene into colour over about 2 seconds with a rising charging sound.
+2. It sweeps into colour by itself over about 2 seconds. No tap is needed.
 3. It settles on the message, today's XP, and the existing "Start" and "Get support" buttons. If a timer is already running or paused, show "Continue" instead.
-4. "Skip", Escape and a sound toggle are available throughout.
+4. "Skip" and Escape work throughout.
 
-**Why a button rather than autoplay?** Browsers block sound until the user interacts, and remembered users arrive without interacting. Autoplay would leave most of them with silence. The cost is one extra tap (question 3).
+**The scene:** the artwork is undecided (question 4). Build the first version as an abstract scene drawn in code, such as a sunrise over simple hills, in its own component. That needs no artist, does not block the phase, and can be swapped for real art later.
 
 ### Copy
 
@@ -177,10 +183,9 @@ Each user-day falls into one reporting group, derived from existing rows:
 ### Data model and migrations
 - `Player.login_moment_seen_on`: nullable date (logical day).
 - *Alternative:* `localStorage`, as #809 suggests. Rejected because phone and laptop would each show it.
-- `sound__sound_effects`: a new `BooleanPreference`, no migration. Default on, which matches today's behaviour.
 
 ### API
-- `fetch_info` and `record_visit` add `days_logged_in` and `show_login_moment`. `fetch_info` also adds `sound_effects_enabled`, so the setting is known before the first sound.
+- `fetch_info` and `record_visit` add `days_logged_in` and `show_login_moment`.
 - `POST /me/login_moment_seen/` sets today's logical date. Call it when the moment **opens**, so a reload does not repeat it.
 - Keep the internal `streak_reset` value: users never see it, and renaming it would couple the separate frontend and backend deploys.
 - Delete the unused backend message function rather than rewording it.
@@ -190,30 +195,25 @@ Each user-day falls into one reporting group, derived from existing rows:
 - Gate on `show_login_moment` and remove the `sessionStorage` key.
 - Do not open it over the tutorial, which auto-opens for new users and for unseen steps.
 - **Animation:** fade a colour layer in over a grey layer. Animating a `grayscale()` filter full-screen is slow on low-end phones.
-- **Reduced motion:** use `useReducedMotion`. Pressing the button swaps straight to colour, with no sweep, scaling or particles. Sound still follows its own setting.
-- **Sound:** add `playChargingSound()` to `sounds.ts`, returning a stop function for Skip. If audio is not running at that moment, **drop the sound** instead of queueing it.
-- Apply the sound setting inside `sounds.ts` so all three sounds respect it.
+- **Reduced motion:** use `useReducedMotion`. Show the finished colour scene straight away, with no sweep, scaling or particles.
 - Put the scene behind a `login_moment` feature flag, testers first. Copy and once-a-day fixes ship to everyone.
 
 ### Tests
-- Backend: shown once per logical day across devices; correct after a day rollover; `days_logged_in` returned; preference saved.
-- Vitest: each message state; no "reset", "lost" or "missed" wording; Skip and Escape; reduced-motion path; sound off; sound dropped when audio is suspended; waits for the tutorial.
+- Backend: shown once per logical day across devices; correct after a day rollover; `days_logged_in` returned.
+- Vitest: each message state; no "reset", "lost" or "missed" wording; Skip and Escape; reduced-motion path; plays without a tap; waits for the tutorial.
 - Playwright: one spec for show, skip, reload, not shown again. One axe check on the open moment.
 - Existing tests to update: welcome-message cases in `SupportFlowModal`, `useActivityInput`, `ActivityInput` and `UnifiedTimerHome`, plus the bootstrap mocks.
 
 ### Risks
-- **Artwork:** the repo has no illustration to colour in (question 4).
+- **Artwork:** the repo has no illustration to colour in. The abstract scene is a stand-in, so get tester feedback on it.
 - **It becomes a chore:** keep it under 3 seconds, and never delay the Start button after Skip.
-- **Sensory load:** no flashing, a gentle volume ramp, and a visible mute.
-- **#602:** a third synthesised sound adds to that migration. Record its note spec in the issue.
+- **Sensory load:** no flashing, and gentle colour changes, since it plays without being asked.
 
 ### Tasks
 1. **1.1** Replace the streak-reset copy, add `days_logged_in`, delete the unused backend messages.
 2. **1.2** Server-driven once-a-day gate (closes #809).
-3. **1.3** Sound preference, applied to the existing sounds.
-4. **1.4** Full-screen scene, skip and reduced motion, behind the flag.
-5. **1.5** Charging sound and in-scene mute.
-6. **1.6** Tester feedback, then enable for all.
+3. **1.3** Full-screen scene, skip and reduced motion, behind the flag.
+4. **1.4** Tester feedback, then enable for all.
 
 ---
 
@@ -340,7 +340,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 ---
 
-## 7. Phase 3: Streak badges
+## 7. Phase 3: Streak badges and milestone bonuses
 
 ### Decision: use best streak, not current streak
 Achievements are calculated live from a value. A badge based on the *current* streak would **disappear when the streak breaks**, which is loss framing. `max_login_streak` never goes down.
@@ -354,6 +354,14 @@ None.
 - The serializer shape is unchanged.
 - Recommended companion: a "Days shown up" badge from `days_logged_in`, thresholds 5, 20, 50, 150, 365. It rewards irregular attendance, which suits this audience better than streaks alone (question 7).
 
+### Milestone bonuses
+- Pay extra XP when a streak **reaches** a milestone, starting with 5 days, on top of the normal daily XP. The bonus is not limited by `daily_login_max_xp`.
+- Pay it **every time** a streak reaches the milestone, not only the first. After a break, that gives people something to look forward to.
+- Add it inside `calculate_daily_login_reward`, which feeds both the award and the amount shown, so the two always match.
+- **No award table is needed.** The reward runs once per logical day, and a run of days equals exactly 5 only once.
+- Keep milestones and amounts in one small mapping next to the reward code. Move them to `GameSettings` only if you need to tune them without a deploy.
+- Return the bonus separately as `login_milestone_bonus_xp`, so the login moment can say "5 days in a row: +50 XP". Do not announce missed or upcoming bonuses.
+
 ### Frontend
 - Badges render from the API, so they appear automatically in the Infobar and on the Account page.
 - Add a days unit to `formatAchievementValue`, so the tooltip reads "3 days to next tier".
@@ -361,6 +369,7 @@ None.
 
 ### Tests
 - The badge keeps its tier after a streak breaks. This is the key test.
+- Milestone bonus paid on day 5, not on days 4 or 6, not twice in one day, and again after a break and a new run of 5.
 - Threshold boundaries, and a user with no logins.
 - No extra login query per player.
 - Existing tests to update: `PlayerAchievementGoalsTest` builds players without a `user`, and three tests in `users` and `api` expect exactly 3 achievements.
@@ -368,11 +377,13 @@ None.
 
 ### Risks
 - Before Phase 0, best streaks are too low for remembered users. Backfill narrows the gap but cannot recover days with no activity.
+- Release the bonus after the backfill, so a filled-in streak does not pass a milestone unrewarded just after launch.
 - Badges are not stored, so there is no "just earned" moment. Phase 4 needs stored awards; do not add them here.
 
 ### Tasks
 1. **3.1** Best streak badge, days unit and test updates.
-2. **3.2** "Days shown up" badge, if approved.
+2. **3.2** Milestone XP bonus.
+3. **3.3** "Days shown up" badge, if approved.
 
 ---
 
@@ -391,9 +402,16 @@ Outline only. Re-plan before building, and check Stripe's current documentation 
 
 ---
 
-## 9. Phase 5 (later): Media player
+## 9. Phase 5 (later): Sound
 
 Outline only.
+
+### Charging sound and sound setting
+- Add a `sound__sound_effects` boolean preference, default on. It needs no migration, appears on the Preferences tab automatically, and should cover the two existing timer sounds too.
+- Return it from `fetch_info`, so it is known before the first sound.
+- **Constraint:** browsers block sound until the user interacts with the page. A login moment that plays by itself will be silent for most remembered users. If audio is not running, drop the sound; `playChime` would otherwise play it at the next click.
+
+### Media player
 
 - **Data model:** none at first. A fixed track list in code, with volume and last track in `localStorage`. Add these keys to `clearUserPreferences`.
 - **API:** none. **Do not use `StoredFile`:** it holds files in PostgreSQL and reads them fully into memory, and the database has a 1 GB disk.
@@ -401,7 +419,8 @@ Outline only.
 - **Frontend:** one looping audio element mounted above the routes so it survives navigation, with play/pause, track and volume. Never autoplay. Keep it separate from the sound-effects setting.
 - **Tests:** continues across routes, stops on logout, keyboard and screen-reader controls, load failure.
 - **Risks:** audio licensing, mobile background playback limits, data use, and overlap with #602. Agree one audio approach there first.
-- **Tasks:** 5.1 audio approach with #602; 5.2 player and 2-3 loops; 5.3 saved volume and track; 5.4 more tracks.
+
+**Tasks:** 5.1 audio approach with #602; 5.2 sound setting; 5.3 charging sound; 5.4 player and 2-3 loops; 5.5 saved volume and track; 5.6 more tracks.
 
 ---
 
@@ -410,19 +429,19 @@ Outline only.
 | File | Phase | Why |
 |---|---|---|
 | `users/models.py`, `users/migrations/` | 0, 1, 2 | Login source, seen date, unsubscribe token, reminder models |
-| `users/services/login_services.py` | 0, 1 | Visit recording; remove old messages |
+| `users/services/login_services.py` | 0, 1, 3 | Visit recording; remove old messages; milestone bonus |
 | `users/services/reminder_service.py` (**new**) | 2 | Next slot, scan, pause. Different rules from the inactivity service |
 | `users/reminder_copy.py` (**new**) | 2 | Copy variants |
 | `users/services/inactivity_reminder_service.py` | 2 | Exclusion, copy, unsubscribe |
 | `users/tasks.py`, `progress_rpg/celery.py` | 2 | Scan task, send task, schedule; account wipe |
-| `users/dynamic_preferences_registry.py` | 1 | Sound setting |
+| `users/dynamic_preferences_registry.py` | 5 | Sound setting |
 | `users/achievements.py` | 3 | Badge definitions |
 | `core/models.py`, `core/admin.py`, `core/migrations/` | 2 | Global switch and pause length |
 | `api/views.py`, `api/serializers.py`, `api/urls.py` | 0, 1, 2 | Endpoints and `fetch_info` fields |
 | `templates/emails/` | 2 | Reminder template (**new**), inactivity copy |
 | `frontend/src/hooks/useBootstrapGameData.ts`, `context/GameContext.tsx`, `types/` | 0, 1 | New fields and day rollover |
 | `frontend/src/components/SupportFlow/`, `ActivityInput/useActivityInput.ts` | 1 | Login moment and gate |
-| `frontend/src/utils/sounds.ts` | 1 | Charging sound and setting |
+| `frontend/src/utils/sounds.ts` | 5 | Charging sound and setting |
 | `frontend/src/main.tsx`, `utils/reminderClick.ts` (**new**) | 2 | Capture and remove the key |
 | `frontend/src/pages/Account/`, unsubscribe page (**new**), `routes/` | 2 | Settings and unsubscribe |
 | `frontend/src/components/Achievements/achievementUtils.ts` | 3 | Days unit |
@@ -434,11 +453,11 @@ Documentation note: `CLAUDE.md` points to `docs/internal/`, which does not exist
 
 ## 11. Recommended order
 
-1. **0.1, 0.2** so data starts improving at once.
+1. **0.1, 0.2, 0.3** so data starts improving at once.
 2. **1.1, 1.2** to remove the reset message and close #809.
 3. **2.1** for unsubscribe and neutral copy.
-4. **3.1**, small and high value once visits are counted. After 0.3 if backfill is approved.
-5. **1.3 to 1.6**, the login moment.
+4. **3.1, 3.2**, small and high value once visits are counted.
+5. **1.3, 1.4**, the login moment.
 6. **2.2 to 2.11**, reminders.
 7. Phases 4 and 5, re-planned separately.
 
@@ -448,12 +467,11 @@ During development, run only the relevant test files. Ask the maintainer to run 
 
 ## 12. Open questions
 
-**Needed before Phase 0 or 1**
-1. Should opening the app count as a login for streaks and daily XP? *Recommended: yes. The rest of the plan assumes it.*
-2. Should past timer activity be used to fill in missing login days? *Recommended: yes, once, with no XP awarded.*
-3. Is a "Charge up" tap acceptable, or should the moment autoplay, usually silently? *Recommended: tap.*
-4. What should turn from grey to colour (village, character, abstract scene), and who supplies the art?
-5. Login XP falls from up to 20 back to 10 when a streak breaks. Keep that, or make the bonus never drop? *Recommended: never drop, as it is a hidden loss.*
+Questions 1, 2, 3 and 5 are answered; see "Decisions from review". Original numbers are kept.
+
+**Phase 1, not blocking**
+
+4. What should turn from grey to colour in the long run (village, character, abstract scene), and who supplies the art? *Recommended: start with the abstract scene.*
 
 **Needed before Phase 2 or 3**
 
@@ -463,6 +481,8 @@ During development, run only the relevant test files. Ask the maintainer to run 
 9. Do you want a holdout, such as skipping 10% of reminders at random? It is the only way to show reminders cause returns, but some people would miss emails they asked for. *Recommended: not at launch.*
 10. How long should reminder send and click records be kept? *Recommended: 12 months.*
 11. Can someone qualified check the privacy wording and email consent rules, especially before any offers go out by email?
+
+13. Milestone bonuses: does "a streak of 5" mean **reaching** 5 days (assumed here), or **repairing** a 5-day streak after a missed day? Repairing is a different feature and needs its own rules. Also, which milestones and how much XP? *Recommended: 5, 10 and 30 days, starting at +50 XP for 5.*
 
 **Later**
 
