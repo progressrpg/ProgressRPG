@@ -123,7 +123,7 @@ class UserLoginInline(admin.TabularInline):
     formset = UserLoginInlineFormSet
     extra = 0
     max_num = 5
-    readonly_fields = ("timestamp", "is_first_login_of_day")
+    readonly_fields = ("timestamp", "source", "is_first_login_of_day")
     can_delete = False
 
 
@@ -226,9 +226,9 @@ class CustomUserAdmin(UserAdmin):
             Prefetch(
                 "logins",
                 queryset=UserLogin.objects.select_related("user")
-                # logical_date too: local_date() reads it per login, and a
+                # logical_date and source too: both are read per login, and a
                 # deferred load here would be one query per row.
-                .only("id", "user_id", "timestamp", "logical_date").order_by(
+                .only("id", "user_id", "timestamp", "logical_date", "source").order_by(
                     "-timestamp"
                 ),
                 to_attr="prefetched_logins",

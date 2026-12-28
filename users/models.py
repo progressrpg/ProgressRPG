@@ -182,6 +182,11 @@ class CustomUser(AbstractUser):
 
 
 class UserLogin(models.Model):
+    class Source(models.TextChoices):
+        PASSWORD = "password", "Password login"
+        VISIT = "visit", "App visit"
+        BACKFILL = "backfill", "Backfilled from activity"
+
     user = models.ForeignKey(
         CustomUser,
         on_delete=models.CASCADE,
@@ -193,6 +198,14 @@ class UserLogin(models.Model):
     # retroactively rewrite a streak you already earned, and so streak
     # queries stay a plain indexed column read.
     logical_date = models.DateField(null=True, blank=True, db_index=True)
+    # db_default as well as default: migrations run before the previous web
+    # release is replaced, and that release inserts rows without this column.
+    source = models.CharField(
+        max_length=10,
+        choices=Source.choices,
+        default=Source.PASSWORD,
+        db_default=Source.PASSWORD,
+    )
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)

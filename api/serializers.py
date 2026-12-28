@@ -138,6 +138,14 @@ class ConfirmEmailAlreadyConfirmedSerializer(serializers.Serializer):
     code = serializers.CharField()
 
 
+class LoginPayloadSerializer(serializers.Serializer):
+    login_state = serializers.CharField()
+    login_streak = serializers.IntegerField()
+    login_event_at = serializers.DateTimeField(allow_null=True)
+    login_reward_xp = serializers.IntegerField()
+    logical_day_ends_at = serializers.DateTimeField()
+
+
 class FetchInfoResponseSerializer(serializers.Serializer):
     success = serializers.BooleanField()
     message = serializers.CharField()
@@ -151,6 +159,7 @@ class FetchInfoResponseSerializer(serializers.Serializer):
     login_streak = serializers.IntegerField()
     login_event_at = serializers.DateTimeField(allow_null=True)
     login_reward_xp = serializers.IntegerField()
+    logical_day_ends_at = serializers.DateTimeField()
     announcement_unread_count = serializers.IntegerField()
     free_timer_limit_seconds = serializers.IntegerField()
     game_settings = serializers.JSONField()

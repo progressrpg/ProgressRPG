@@ -52,6 +52,7 @@ from api.serializers import (
     ConfirmEmailResponseSerializer,
     ConfirmEmailAlreadyConfirmedSerializer,
     FetchInfoResponseSerializer,
+    LoginPayloadSerializer,
     DownloadUserDataResponseSerializer,
     DeleteAccountResponseSerializer,
     GameSettingsSerializer,
@@ -80,7 +81,7 @@ from core.models import Announcement, GameSettings, PlayerAnnouncementState
 from gameplay.models import ActivityTimer
 from gameplay.serializers import ActivityTimerSerializer
 from gameplay.services.xp_modifiers import handle_online_login
-from users.services.login_services import get_login_state
+from users.services.login_services import get_login_payload, record_daily_visit
 
 from progression.serializers import PlayerActivitySerializer
 
@@ -561,6 +562,16 @@ class MeViewSet(viewsets.ViewSet):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(request=None, responses=LoginPayloadSerializer)
+    @action(detail=False, methods=["post"])
+    def record_visit(self, request):
+        """
+        Record a visit for a tab left open past the end of the player's day,
+        without repeating the whole /fetch_info/ bootstrap.
+        """
+        record_daily_visit(request.user)
+        return Response(get_login_payload(request.user))
+
     @extend_schema(
         request=inline_serializer(
             name="MarkTutorialStepsSeenRequest",
@@ -870,7 +881,7 @@ class FetchInfoAPIView(APIView):
 
         self._sync_player_state(player)
 
-        login_state_data = get_login_state(request.user)
+        login_state_data = get_login_payload(request.user)
         game_settings = GameSettings.current()
 
         try:
@@ -893,6 +904,9 @@ class FetchInfoAPIView(APIView):
         """
         # --- Track user session ---
         track_user_session(player)
+
+        # --- Opening the app counts as today's login ---
+        record_daily_visit(player.user)
 
         # --- Ensure activity timer is in a valid state ---
         self._ensure_activity_timer_consistency(player)
@@ -929,6 +943,7 @@ class FetchInfoAPIView(APIView):
             "login_streak": login_state_data["login_streak"],
             "login_event_at": login_state_data["login_event_at"],
             "login_reward_xp": login_state_data["login_reward_xp"],
+            "logical_day_ends_at": login_state_data["logical_day_ends_at"],
             "announcement_unread_count": PlayerAnnouncementState.unread_count_for_player(
                 player
             ),

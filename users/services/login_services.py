@@ -1,7 +1,9 @@
 from datetime import timedelta
 
-from users.models import UserLogin
+from django.db import transaction
 
+from progression.day_boundaries import current_logical_date, logical_day_bounds
+from users.models import CustomUser, UserLogin
 
 LOGIN_STATE_NONE = "none"
 LOGIN_STATE_FIRST_LOGIN_EVER = "first_login_ever"
@@ -12,6 +14,42 @@ LOGIN_STATE_STREAK_RESET = "streak_reset"
 LOGIN_REWARD_BASE_XP = 10
 LOGIN_REWARD_STREAK_STEP_XP = 2
 LOGIN_REWARD_MAX_XP = 20
+
+
+def record_daily_visit(user) -> bool:
+    """
+    Count opening the app as a login, at most once per logical day.
+
+    Remembered sessions last for weeks without a password login, so without
+    this a player who opens the app every day would lose their streak.
+    Returns True if this call recorded the day's first login.
+
+    The user row is locked because two tabs opening together would otherwise
+    both see "no login yet" and each award the daily XP (via UserLogin's
+    post_save signal).
+    """
+    with transaction.atomic():
+        CustomUser.objects.select_for_update(no_key=True).only("pk").get(pk=user.pk)
+
+        if UserLogin.objects.filter(
+            user=user, logical_date=current_logical_date(user)
+        ).exists():
+            return False
+
+        # Login stats are cached on the instance; anything cached before now
+        # would leave today out of the streak used for the reward.
+        user.__dict__.pop("_ordered_logins_cache", None)
+        UserLogin.objects.create(user=user, source=UserLogin.Source.VISIT)
+        return True
+
+
+def get_login_payload(user) -> dict:
+    """
+    Login fields for API responses: the login state, plus when the player's
+    current day ends so an open tab knows when to record the next visit.
+    """
+    _, day_end = logical_day_bounds(user, current_logical_date(user))
+    return {**get_login_state(user), "logical_day_ends_at": day_end.isoformat()}
 
 
 def get_login_state(user):
