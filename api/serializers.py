@@ -23,6 +23,7 @@ from users.models import (
     Waitlist,
 )
 from users.reminder_copy import SUBJECTS
+from users.services.account_deletion_service import cancel_deletion
 from users.services.registration_services import (
     ensure_player_setup_for_user,
     verified_user_count,
@@ -63,6 +64,7 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         data = super().validate(attrs)
         assert self.user is not None
+        cancel_deletion(self.user)
         UserLogin.objects.create(user=self.user)
 
         if remember_me:

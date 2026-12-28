@@ -339,7 +339,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 - **Account:** wipe and data download cover the new rows.
 
 ### Risks
-- **Account deletion bug (existing):** `DeleteAccountAPIView` sets `pending_deletion`, but the field is `pending_delete`, so `perform_account_wipe` never picks anyone up. Signing back in does not clear `delete_at` either, although the email says it cancels deletion. Reminders exclude anyone with `delete_at` set, so nobody waiting for deletion is emailed. Fix both parts together before launch.
+- **Account deletion bug (existing):** ✅ Fixed (see `users/services/account_deletion_service.py`). `DeleteAccountAPIView` set `pending_deletion`, but the field is `pending_delete`, so `perform_account_wipe` never picks anyone up. Signing back in does not clear `delete_at` either, although the email says it cancels deletion. Reminders exclude anyone with `delete_at` set, so nobody waiting for deletion is emailed. Fix both parts together before launch.
 - **Unwanted email:** people who never asked are more likely to mark reminders as spam. Watch unsubscribe and complaint rates from day one, and enable for testers first.
 - **Morning bursts:** most users will stay on 09:00, and the single worker also runs timer jobs every 30 seconds. Keep one task per email, watch queue delay, and check Resend's current limits before launch.
 - **Resend click tracking:** if enabled, it rewrites links and adds a second tracker. Confirm it is off.

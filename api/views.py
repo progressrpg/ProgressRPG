@@ -1,11 +1,9 @@
 # api/views.py
-from datetime import timedelta
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.contrib.auth import login, logout
 from django.core.exceptions import ObjectDoesNotExist
-from django.core.mail import send_mail
 from django.db import transaction, IntegrityError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -94,7 +92,11 @@ from progression.serializers import PlayerActivitySerializer
 
 from users.models import Player, ReminderSchedule, TutorialStep, Waitlist
 from users.serializers import PlayerSerializer, TutorialStepSerializer
-from users.services import reminder_service, waitlist_service
+from users.services import (
+    account_deletion_service,
+    reminder_service,
+    waitlist_service,
+)
 from users.services.registration_services import verified_user_count
 from users.utils import send_email_to_users
 
@@ -876,6 +878,9 @@ class ConfirmEmailView(APIView):
                 user.is_confirmed = True
                 user.save() """
 
+            # This signs them in, like entering a password does.
+            account_deletion_service.cancel_deletion(user)
+
             # Create JWT tokens
             refresh = RefreshToken.for_user(user)
             access = str(refresh.access_token)
@@ -1113,41 +1118,12 @@ class DeleteAccountAPIView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = DeleteAccountResponseSerializer
 
-    def post(self, request):
-        user = request.user
-
-        logger.info(f"User {user.username} (ID: {user.id}) initiated account deletion.")
-
-        user.pending_deletion = True
-        user.delete_at = timezone.now() + timedelta(days=14)
-        user.save()
-
-        send_mail(
-            "Account Deletion Scheduled",
-            "Hello,\nYour account will be deleted in 14 days. If you wish to cancel the deletion, please log in again.\nThank you for using Progress, and we're sorry to see you go!",
-            "admin@progressrpg.com",
-            [user.email],
-            fail_silently=False,
-        )
-
-        # Flush session
-        request.session.flush()
+    def delete(self, request):
+        account_deletion_service.request_deletion(request.user)
         logout(request)
-
-        logger.info(
-            f"[DELETE ACCOUNT] User {user.id} logged out and scheduled for soft delete."
-        )
-
         return Response(
             {"detail": "Account deletion scheduled. You have been logged out."},
             status=status.HTTP_200_OK,
-        )
-
-    def get(self, request):
-        # Optional: could return some info or just method not allowed
-        return Response(
-            {"detail": "Use POST to delete your account."},
-            status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )
 
 

@@ -13,8 +13,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 import logging
 
-from .models import Player, ReminderSchedule
-from character.models import PlayerCharacterLink
+from .models import Player
 
 User = get_user_model()
 
@@ -52,47 +51,9 @@ def _send_email_message(
 
 @shared_task
 def perform_account_wipe():
-    # Get players marked for deletion
-    users = User.objects.filter(pending_delete=True, delete_at__lte=timezone.now())
+    from users.services import account_deletion_service
 
-    for user in users:
-        # Perform the actual deletion
-        user.email = f"deleted_user_{user.id}"
-        user.set_unusable_password()
-        user.is_active = False
-        user.pending_delete = False  # Clear the pending flag
-        user.delete_at = None
-        user.last_login = None
-        user.email_unsubscribe_token = None
-        user.save()
-
-        # Wipe player data
-        player: Player = user.player
-        player.name = f"Deleted User {user.id}"
-        player.bio = ""
-        player.onboarding_step = 0
-        player.xp = 0
-        player.level = 1
-        player.last_seen = None
-        player.login_moment_seen_on = None
-        player.active_connections = 0
-        player.is_online = False
-        user.logins.all().delete()
-        user.reminder_emails.all().delete()
-        ReminderSchedule.objects.filter(user=user).delete()
-        player.activities.all().delete()
-        player.skills.all().delete()
-        player.projects.all().delete()
-        player.save()
-
-        PlayerCharacterLink.deactivate_active_links(player=player)
-
-        player.is_deleted = True
-        player.deleted_at = timezone.now()
-        player.save()
-
-        # Log the deletion
-        logger.info(f"User {user.username} (ID: {user.id}) was deleted after 14 days.")
+    return account_deletion_service.wipe_due_accounts()
 
 
 @shared_task

@@ -1,0 +1,16 @@
+{% autoescape off %}Hello,
+
+As you asked, your Progress RPG account and its data will be deleted on {{ delete_on }}. You've been signed out on all your devices.
+
+Changed your mind? Sign in before then and your account will be kept, just as it was:
+{{ login_url }}
+
+If you have a paid subscription, it will be cancelled when your account is deleted. To stop payments sooner, email {{ support_email }}.
+
+If you didn't ask for this, sign in to keep your account, then change your password.
+
+Thank you for trying Progress RPG.
+Duncan (Founder, Progress RPG)
+
+© {{ current_year }} Progress RPG. All rights reserved.
+{% endautoescape %}

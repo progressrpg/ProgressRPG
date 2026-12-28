@@ -86,7 +86,9 @@ class EmailAuthenticationForm(AuthenticationForm):
             logger.warning(f"[EMAIL AUTHENTICATION FORM] Validation error: {e}")
             raise
         except Exception as e:
-            logger_errors.exception(f"[EMAIL AUTHENTICATION FORM] Unexpected error: {e}")
+            logger_errors.exception(
+                f"[EMAIL AUTHENTICATION FORM] Unexpected error: {e}"
+            )
             raise forms.ValidationError(
                 "An unexpected error occurred during authentication."
             )
