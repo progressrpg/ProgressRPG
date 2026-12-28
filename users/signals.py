@@ -21,6 +21,9 @@ def set_user_confirmed(sender, request, email_address, **kwargs):
 
 @receiver(user_logged_in)
 def record_login_event(sender, request, user, **kwargs):
+    from users.services.account_deletion_service import cancel_deletion
+
+    cancel_deletion(user)
     if request.path.startswith("/admin/"):
         return
 

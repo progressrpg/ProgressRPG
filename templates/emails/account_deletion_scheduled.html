@@ -1,0 +1,51 @@
+<!-- templates/emails/account_deletion_scheduled.html -->
+<html>
+<head>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            color: #333;
+            padding: 20px;
+        }
+        .email-container {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+        .email-header {
+            text-align: center;
+            font-size: 24px;
+            color: #333;
+        }
+        .email-content {
+            margin-top: 20px;
+            font-size: 16px;
+        }
+        .email-footer {
+            margin-top: 40px;
+            font-size: 14px;
+            text-align: center;
+            color: #888;
+        }
+    </style>
+</head>
+<body>
+    <div class="email-container">
+        <div class="email-header">
+            Progress RPG
+        </div>
+        <div class="email-content">
+            <p>Hello,</p>
+            <p>As you asked, your Progress RPG account and its data will be deleted on <strong>{{ delete_on }}</strong>. You've been signed out on all your devices.</p>
+            <p>Changed your mind? <a href="{{ login_url }}">Sign in</a> before then and your account will be kept, just as it was.</p>
+            <p>If you have a paid subscription, it won't renew, so you won't be charged again. If you come back before it runs out, it will renew as normal. Questions? Email <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+            <p>If you didn't ask for this, sign in to keep your account, then change your password.</p>
+            <p>Thank you for trying Progress RPG. <br/> Duncan (Founder, Progress RPG)</p>
+        </div>
+        <div class="email-footer">
+            <p>&copy; {{ current_year }} Progress RPG. All rights reserved.</p>
+        </div>
+    </div>
+</body>
+</html>

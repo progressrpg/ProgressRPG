@@ -99,7 +99,8 @@ function useAccountDeletion() {
     onSuccess: () => {
       localStorage.clear();
       sessionStorage.clear();
-      navigate("/");
+      // Clearing storage alone leaves this tab signed in.
+      navigate("/logout");
     },
   });
 
