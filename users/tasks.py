@@ -14,7 +14,6 @@ from django.utils import timezone
 import logging
 
 from .models import Player
-from character.models import PlayerCharacterLink
 
 User = get_user_model()
 
@@ -52,43 +51,27 @@ def _send_email_message(
 
 @shared_task
 def perform_account_wipe():
-    # Get players marked for deletion
-    users = User.objects.filter(pending_delete=True, delete_at__lte=timezone.now())
+    from users.services import account_deletion_service
 
-    for user in users:
-        # Perform the actual deletion
-        user.email = f"deleted_user_{user.id}"
-        user.set_unusable_password()
-        user.is_active = False
-        user.pending_delete = False  # Clear the pending flag
-        user.delete_at = None
-        user.last_login = None
-        user.save()
+    return account_deletion_service.wipe_due_accounts()
 
-        # Wipe player data
-        player: Player = user.player
-        player.name = f"Deleted User {user.id}"
-        player.bio = ""
-        player.onboarding_step = 0
-        player.xp = 0
-        player.level = 1
-        player.last_seen = None
-        player.active_connections = 0
-        player.is_online = False
-        user.logins.all().delete()
-        player.activities.all().delete()
-        player.skills.all().delete()
-        player.projects.all().delete()
-        player.save()
 
-        PlayerCharacterLink.deactivate_active_links(player=player)
+@shared_task(autoretry_for=(Exception,), retry_backoff=60, max_retries=5)
+def match_renewal_to_deletion(user_id):
+    """
+    Stop a subscription renewing while its owner's account is due for
+    deletion, or let it renew again if they came back. Reads the account's
+    state when it runs, so it doesn't matter what order these run in.
+    """
+    from payments.services import restore_renewal, stop_renewal
 
-        player.is_deleted = True
-        player.deleted_at = timezone.now()
-        player.save()
-
-        # Log the deletion
-        logger.info(f"User {user.username} (ID: {user.id}) was deleted after 14 days.")
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return
+    if user.pending_delete:
+        stop_renewal(user)
+    else:
+        restore_renewal(user)
 
 
 @shared_task

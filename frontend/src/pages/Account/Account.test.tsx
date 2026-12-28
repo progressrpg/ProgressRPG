@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render as rtlRender, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -188,6 +188,10 @@ function mockPlayer(overrides = {}) {
   };
 }
 
+function CurrentPath() {
+  return <p>Path: {useLocation().pathname}</p>;
+}
+
 function renderAccount() {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -200,6 +204,7 @@ function renderAccount() {
     <MemoryRouter>
       <QueryClientProvider client={queryClient}>
         <Account />
+        <CurrentPath />
       </QueryClientProvider>
     </MemoryRouter>
   );
@@ -545,7 +550,7 @@ describe("Account", () => {
     expect(confirmButton).not.toBeDisabled();
   });
 
-  it("deletes the account, clears storage, and navigates home on confirm", async () => {
+  it("deletes the account, clears storage, and signs out on confirm", async () => {
     const user = userEvent.setup();
     mockUseGame.mockReturnValue({
       player: mockPlayer(),
@@ -563,6 +568,28 @@ describe("Account", () => {
 
     await vi.waitFor(() => expect(mockDeleteAccount).toHaveBeenCalled());
     await vi.waitFor(() => expect(localStorage.getItem("leftover")).toBeNull());
+    expect(await screen.findByText("Path: /logout")).toBeInTheDocument();
+  });
+
+  it("says so if the account could not be deleted, and stays signed in", async () => {
+    const user = userEvent.setup();
+    mockUseGame.mockReturnValue({
+      player: mockPlayer(),
+      loading: false,
+      fetchPlayerAndCharacter: vi.fn(),
+    });
+    mockDeleteAccount.mockRejectedValue(new Error("nope"));
+    localStorage.setItem("leftover", "1");
+
+    renderAccount();
+
+    await user.click(screen.getByRole("button", { name: /delete my account/i }));
+    await user.type(screen.getByPlaceholderText("Type DELETE to confirm"), "DELETE");
+    await user.click(screen.getByRole("button", { name: /confirm delete/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/something went wrong/i);
+    expect(localStorage.getItem("leftover")).toBe("1");
+    localStorage.clear();
   });
 
   it("cancels the delete-account confirmation and resets the typed text", async () => {

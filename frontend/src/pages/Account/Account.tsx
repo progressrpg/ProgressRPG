@@ -255,7 +255,7 @@ export default function Account(): React.ReactElement {
             <section className={styles.section}>
               <h2>Delete Account</h2>
               <p className={styles.description}>
-                Permanently delete your account and all associated data. This action cannot be undone.
+                Delete your account and all associated data. You have 14 days to change your mind.
               </p>
 
               {!showDeleteConfirm ? (
@@ -268,7 +268,9 @@ export default function Account(): React.ReactElement {
               ) : (
                 <div className={styles.deleteConfirmation}>
                   <p className={styles.warningText}>
-                    This will permanently delete your account and all data. Type "DELETE" to confirm:
+                    You'll be signed out now, and your account and all its data will be deleted in
+                    14 days. If you change your mind, sign in before then to keep it. Type "DELETE"
+                    to confirm:
                   </p>
                   <input
                     type="text"
@@ -277,6 +279,11 @@ export default function Account(): React.ReactElement {
                     className={styles.input}
                     placeholder="Type DELETE to confirm"
                   />
+                  {deleteAccountMutation.isError && (
+                    <p className={styles.fieldError} role="alert">
+                      Something went wrong. Please try again, or email support@progressrpg.com.
+                    </p>
+                  )}
                   <div className={styles.buttonGroup}>
                     <Button
                       onClick={handleDeleteAccount}

@@ -223,6 +223,10 @@ def handle_trial_will_end(event):
     if not user or not subscription_payload:
         return
 
+    # Don't ask someone who is leaving to add a payment method.
+    if user.pending_delete:
+        return
+
     trial_end = _stripe_ts_to_datetime(getattr(subscription_payload, "trial_end", None))
 
     send_trial_ending_soon_email(user, trial_end)
