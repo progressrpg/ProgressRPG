@@ -50,7 +50,9 @@ def assign_character_to_player(player):
     return character
 
 
-def send_email_to_users(users, subject, template_base, context=None, cc_admin=False):
+def send_email_to_users(
+    users, subject, template_base, context=None, cc_admin=False, headers=None
+):
     """
     Schedules email sending as a Celery task.
     """
@@ -60,12 +62,16 @@ def send_email_to_users(users, subject, template_base, context=None, cc_admin=Fa
 
     logger.info(f"[QUEUE EMAIL] Queuing '{subject}' to: {emails}")
 
+    # Only passed when used: during a deploy the worker may still be running
+    # the version of the task that doesn't accept it.
+    extra = {"headers": headers} if headers else {}
     send_email_to_users_task.delay(
         emails=emails,
         subject=subject,
         template_base=template_base,
         context=context or {},
         cc_admin=cc_admin,
+        **extra,
     )
 
 

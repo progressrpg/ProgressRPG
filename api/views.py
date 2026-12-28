@@ -81,6 +81,7 @@ from core.models import Announcement, GameSettings, PlayerAnnouncementState
 from gameplay.models import ActivityTimer
 from gameplay.serializers import ActivityTimerSerializer
 from gameplay.services.xp_modifiers import handle_online_login
+from users.services.email_unsubscribe_service import unsubscribe
 from users.services.login_services import (
     get_login_payload,
     mark_login_moment_seen,
@@ -1084,3 +1085,42 @@ class DeleteAccountAPIView(APIView):
             {"detail": "Use POST to delete your account."},
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )
+
+
+class ReminderUnsubscribeAPIView(APIView):
+    """
+    Turn off reminder emails from the frontend's /unsubscribe page.
+
+    Always 204, so the response doesn't reveal whether a token is real. Not
+    rate-limited: tokens are too long to guess, and `ip` limits could group
+    every visitor behind the host's proxy together and block a real request.
+    """
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=inline_serializer(
+            name="ReminderUnsubscribeRequest",
+            fields={"token": drf_serializers.CharField()},
+        ),
+        responses={204: None},
+    )
+    def post(self, request):
+        unsubscribe(str(request.data.get("token") or ""))
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ReminderUnsubscribeOneClickAPIView(APIView):
+    """
+    The mail client's own unsubscribe button (RFC 8058). POST only: scanners
+    open links, and must not unsubscribe anyone by doing so.
+    """
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(request=None, responses={204: None})
+    def post(self, request, token):
+        unsubscribe(token)
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -19,6 +19,8 @@ from .views import (
     WaitlistSignupAPIView,
     RegistrationStatusAPIView,
     WaitlistJoinAPIView,
+    ReminderUnsubscribeAPIView,
+    ReminderUnsubscribeOneClickAPIView,
 )
 
 from character.views import CharacterViewSet
@@ -111,6 +113,17 @@ urlpatterns = [
         name="registration_status",
     ),
     path("waitlist_join/", WaitlistJoinAPIView.as_view(), name="waitlist_join"),
+    # Used from emails, so none of these need a login
+    path(
+        "reminders/unsubscribe/",
+        ReminderUnsubscribeAPIView.as_view(),
+        name="reminder_unsubscribe",
+    ),
+    path(
+        "reminders/unsubscribe/<str:token>/",
+        ReminderUnsubscribeOneClickAPIView.as_view(),
+        name="reminder_unsubscribe_one_click",
+    ),
     # Auth urls
     path("auth/", include(auth_urls)),
     path("auth/jwt/create/", CustomTokenObtainPairView.as_view(), name="jwt_create"),

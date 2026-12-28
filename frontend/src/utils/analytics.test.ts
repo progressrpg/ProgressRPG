@@ -57,6 +57,21 @@ describe("analytics", () => {
     expect(event).not.toHaveBeenCalled();
   });
 
+  it("never reports the private address of an unsubscribe page", async () => {
+    const { initGA, logPageView } = await loadAnalytics({
+      VITE_GA_TRACKING_ID: "G-TEST",
+      VITE_GA_TEST_MODE: "true",
+    });
+    window.history.pushState({}, "", "/unsubscribe/secret-token");
+
+    initGA();
+    logPageView("/unsubscribe/secret-token");
+
+    expect(initialize).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    window.history.pushState({}, "", "/");
+  });
+
   it("initializes, logs page views, and tracks events when test mode and a tracking id are set", async () => {
     const { initGA, logPageView, trackEvent } = await loadAnalytics({
       VITE_GA_TEST_MODE: "true",

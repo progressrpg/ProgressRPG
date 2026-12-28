@@ -346,7 +346,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 - **Removing the schedule later:** Beat's database scheduler keeps old entries after they leave the code, so delete them in the admin too.
 
 ### Tasks
-1. **2.1** Inactivity email: neutral copy, unsubscribe token, endpoints, page and headers. *Worth shipping even without the rest.*
+1. ✅ **2.1** Inactivity email: neutral copy, unsubscribe token, endpoints, page and headers. *Worth shipping even without the rest.*
 2. **2.2** Reminder models, `GameSettings` fields, admin, account wipe and data download.
 3. **2.3** Next-slot calculation with its tests. No sending yet.
 4. **2.4** Settings API, plus recompute on time zone and day-start changes.

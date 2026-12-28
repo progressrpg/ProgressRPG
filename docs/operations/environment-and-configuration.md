@@ -51,6 +51,10 @@ relaying through **Resend** (`smtp.resend.com:587`), configured in
 `progress_rpg/settings/prod.py`. `EMAIL_HOST_USER` is the literal string `resend`
 (required by Resend's SMTP relay); `EMAIL_HOST_PASSWORD` is `RESEND_API_KEY`.
 
+- `PUBLIC_API_URL`
+  - Public address of the API, e.g. `https://<api-host>`, with no path
+  - Optional: adds the mail client's one-click unsubscribe button to reminder
+    emails. Needed on the Celery worker, which builds the emails
 - `RESEND_API_KEY`
   - API key used as the SMTP password for the Resend relay
   - **Required in prod**: `prod.py` raises `ImproperlyConfigured` at startup if

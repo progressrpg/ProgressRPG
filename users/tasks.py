@@ -63,6 +63,7 @@ def perform_account_wipe():
         user.pending_delete = False  # Clear the pending flag
         user.delete_at = None
         user.last_login = None
+        user.email_unsubscribe_token = None
         user.save()
 
         # Wipe player data
@@ -150,7 +151,9 @@ def send_inactivity_reminders():
 
 
 @shared_task(bind=True, retry_backoff=True, max_retries=3)
-def send_email_to_users_task(self, emails, subject, template_base, context, cc_admin):
+def send_email_to_users_task(
+    self, emails, subject, template_base, context, cc_admin, headers=None
+):
     """
     Celery task to send emails asynchronously.
     """
@@ -173,6 +176,7 @@ def send_email_to_users_task(self, emails, subject, template_base, context, cc_a
             from_email=from_email,
             recipient_list=emails,
             html_message=html_message,
+            headers=headers,
         )
 
     except Exception as exc:

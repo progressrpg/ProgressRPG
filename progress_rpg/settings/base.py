@@ -368,6 +368,13 @@ CELERY_TASK_TIME_LIMIT = 900  # 15 minutes hard limit (task is killed)
 CELERY_BROKER_POOL_LIMIT = 10  # Limit connection pool to reduce memory
 
 
+SUPPORT_EMAIL = "support@progressrpg.com"
+
+# Public address of this API, e.g. https://api.example.com. Mail clients'
+# one-click unsubscribe button posts straight to it; without it that button is
+# left out and emails rely on their unsubscribe link.
+PUBLIC_API_URL = (os.getenv("PUBLIC_API_URL") or "").rstrip("/")
+
 EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", 587))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")

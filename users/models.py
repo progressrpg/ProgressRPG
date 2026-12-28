@@ -105,6 +105,11 @@ class CustomUser(AbstractUser):
     stripe_customer_id = models.CharField(
         max_length=255, blank=True, null=True, unique=True
     )
+    # Created the first time an email needs it. It can only turn reminder
+    # emails off, never sign anyone in.
+    email_unsubscribe_token = models.CharField(
+        max_length=64, null=True, blank=True, unique=True, editable=False
+    )
 
     EMAIL_FIELD = "email"
     USERNAME_FIELD = "email"

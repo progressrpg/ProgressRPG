@@ -1,8 +1,6 @@
-We miss you at Progress RPG
-
 Hello,
 
-It's been a week since you last recorded an activity in Progress RPG. No pressure - just a nudge in case you'd forgotten.
+Your village is here whenever you want it. If you'd like an easy way back in, pick one small thing and start a timer.
 
 {{ frontend_url }}
 
@@ -10,3 +8,5 @@ Best wishes,
 Duncan (Founder, Progress RPG)
 
 © {{ current_year }} Progress RPG. All rights reserved.
+
+Unsubscribe from reminder emails: {{ unsubscribe_url }}

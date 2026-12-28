@@ -4,6 +4,7 @@ import FeatureToggle from "../components/FeatureToggle";
 
 // Lazy load pages
 const Home = lazy(() => import("../pages/Home/Home"));
+const UnsubscribePage = lazy(() => import("../pages/UnsubscribePage/UnsubscribePage"));
 const LoginPage = lazy(() => import("../pages/LoginPage/LoginPage"));
 const LogoutPage = lazy(() => import("../pages/LogoutPage/LogoutPage"));
 const RegisterPage = lazy(() => import("../pages/RegisterPage/RegisterPage"));
@@ -69,6 +70,10 @@ export const routes = [
   {
     path: "/support",
     element: <SupportPage />,
+  },
+  {
+    path: "/unsubscribe/:token",
+    element: <UnsubscribePage />,
   },
   {
     path: "/confirm_email/:key",

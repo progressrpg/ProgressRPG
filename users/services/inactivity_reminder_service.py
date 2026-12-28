@@ -6,6 +6,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from progression.day_boundaries import logical_date_for
+from users.services.email_unsubscribe_service import (
+    build_unsubscribe_headers,
+    build_unsubscribe_url,
+)
 from users.utils import send_email_to_users
 
 User = get_user_model()
@@ -49,14 +53,17 @@ def send_reminder_email(user) -> None:
     context: dict[str, Any] = {
         "current_year": timezone.now().year,
         "frontend_url": getattr(settings, "FRONTEND_URL", "http://localhost:5173"),
+        "unsubscribe_url": build_unsubscribe_url(user),
     }
+    headers = build_unsubscribe_headers(user)
     transaction.on_commit(
         lambda: send_email_to_users(
             users=[user],
-            subject="We miss you at Progress RPG",
+            subject="Progress RPG is here when you want it",
             template_base="emails/inactivity_reminder",
             context=context,
             cc_admin=False,
+            headers=headers,
         )
     )
 
