@@ -1,4 +1,5 @@
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import stripe
@@ -11,11 +12,12 @@ from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
 from payments.models import UserSubscription
+from payments.services import STOPPED_BY_DELETION
 from progression.models import Note, Task
 from users.models import CustomUser, Player, UserLogin, Waitlist
 from users.services import account_deletion_service as service
 from users.services.login_services import record_daily_visit
-from users.tasks import perform_account_wipe
+from users.tasks import match_renewal_to_deletion, perform_account_wipe
 from users.tests import user_factory
 
 PASSWORD = "a-good-pass-123"
@@ -235,3 +237,123 @@ class WipeTest(TestCase):
     def test_an_account_without_a_player_is_still_wiped(self):
         self.user.player.delete()
         self.assertEqual(perform_account_wipe.apply().result, 1)
+
+
+class FakeStripe:
+    """Just enough of a Stripe subscription to be changed and read back."""
+
+    def __init__(self, **fields):
+        self.subscription = SimpleNamespace(
+            id="sub_leaver",
+            status="active",
+            cancel_at_period_end=False,
+            cancel_at=None,
+            metadata=SimpleNamespace(),
+        )
+        vars(self.subscription).update(fields)
+        self.changes = 0
+
+    def retrieve(self, subscription_id):
+        return self.subscription
+
+    def modify(self, subscription_id, *, cancel_at_period_end, metadata):
+        self.changes += 1
+        self.subscription.cancel_at_period_end = cancel_at_period_end
+        for key, value in metadata.items():
+            setattr(self.subscription.metadata, key, value)
+
+
+class RenewalTest(TestCase):
+    def setUp(self):
+        self.user = user_factory(with_player=True, email="leaver@example.com")
+        UserSubscription.objects.create(
+            user=self.user, active=True, stripe_subscription_id="sub_leaver"
+        )
+
+    def use(self, fake):
+        for name in ("retrieve", "modify"):
+            patcher = patch(
+                f"payments.services.stripe.Subscription.{name}", getattr(fake, name)
+            )
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return fake
+
+    def leave(self):
+        with patch("users.utils.send_email_to_users_task.delay"):
+            self.run_queued(service.request_deletion)
+
+    def come_back(self):
+        self.run_queued(service.cancel_deletion)
+
+    def run_queued(self, action):
+        with (
+            patch.object(match_renewal_to_deletion, "delay", match_renewal_to_deletion),
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            action(self.user)
+
+    def test_stops_on_leaving_and_restores_on_return(self):
+        fake = self.use(FakeStripe())
+        self.leave()
+        self.assertTrue(fake.subscription.cancel_at_period_end)
+        self.come_back()
+        self.assertFalse(fake.subscription.cancel_at_period_end)
+        self.assertFalse(getattr(fake.subscription.metadata, STOPPED_BY_DELETION))
+        # An ordinary sign-in afterwards leaves Stripe alone.
+        self.come_back()
+        self.assertEqual(fake.changes, 2)
+
+    def test_never_restarts_a_subscription_they_had_cancelled_themselves(self):
+        for fields in ({"cancel_at_period_end": True}, {"cancel_at": 1900000000}):
+            with self.subTest(fields):
+                fake = self.use(FakeStripe(**fields))
+                self.leave()
+                self.come_back()
+                self.assertEqual(fake.changes, 0)
+
+    def test_leaves_a_finished_subscription_alone(self):
+        fake = self.use(FakeStripe(status="canceled"))
+        self.leave()
+        self.come_back()
+        self.assertEqual(fake.changes, 0)
+
+    def test_a_late_task_follows_the_account_as_it_is_now(self):
+        fake = self.use(FakeStripe())
+        # They left and came straight back before the first task ran.
+        match_renewal_to_deletion(self.user.pk)
+        self.assertFalse(fake.subscription.cancel_at_period_end)
+
+    def test_nothing_is_queued_without_a_subscription(self):
+        UserSubscription.objects.all().delete()
+        with patch.object(match_renewal_to_deletion, "delay") as delay:
+            with (
+                patch("users.utils.send_email_to_users_task.delay"),
+                self.captureOnCommitCallbacks(execute=True),
+            ):
+                service.request_deletion(self.user)
+        delay.assert_not_called()
+
+    def test_leaving_and_returning_work_even_if_the_queue_is_down(self):
+        with patch.object(match_renewal_to_deletion, "delay", side_effect=OSError):
+            with (
+                patch("users.utils.send_email_to_users_task.delay"),
+                self.captureOnCommitCallbacks(execute=True),
+            ):
+                service.request_deletion(self.user)
+                service.cancel_deletion(self.user)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.pending_delete)
+
+    @patch("payments.webhooks.send_trial_ending_soon_email")
+    @patch("payments.webhooks.resolve_subscription_payload_and_model")
+    def test_no_trial_ending_email_for_someone_leaving(self, resolve, send):
+        from payments.webhooks import handle_trial_will_end
+
+        payload = SimpleNamespace(id="sub_leaver", trial_end=None)
+        resolve.return_value = (self.user, None, payload, None)
+        handle_trial_will_end(None)
+        send.assert_called_once()
+        self.user.pending_delete = True
+        handle_trial_will_end(None)
+        send.assert_called_once()

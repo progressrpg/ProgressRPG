@@ -57,6 +57,59 @@ def end_active_subscription(user):
     return active_sub
 
 
+# Marks, in Stripe, a subscription we stopped renewing. Without it we couldn't
+# tell it from one the user had already chosen to end themselves.
+STOPPED_BY_DELETION = "renewal_stopped_by_account_deletion"
+
+
+def _retrieve_live_subscription(user):
+    """The user's current subscription as Stripe has it, or None if it's over."""
+    local = UserSubscription.active_for_user(user)
+    if local is None or not local.stripe_subscription_id:
+        return None
+    try:
+        subscription = stripe.Subscription.retrieve(local.stripe_subscription_id)
+    except stripe.error.InvalidRequestError as exc:
+        if exc.code != "resource_missing":
+            raise
+        return None
+    return None if subscription.status in DEAD_STATUSES else subscription
+
+
+def stop_renewal(user) -> bool:
+    """Let the user's subscription run out at the end of the paid period."""
+    subscription = _retrieve_live_subscription(user)
+    if (
+        subscription is None
+        or subscription.cancel_at_period_end
+        or subscription.cancel_at
+    ):
+        return False
+    stripe.Subscription.modify(
+        subscription.id,
+        cancel_at_period_end=True,
+        metadata={STOPPED_BY_DELETION: "true"},
+    )
+    logger.info("[PAYMENTS.SERVICES] Stopped renewal for user_id=%s", user.id)
+    return True
+
+
+def restore_renewal(user) -> bool:
+    """Undo `stop_renewal`, but never a cancellation the user made themselves."""
+    subscription = _retrieve_live_subscription(user)
+    if subscription is None or not getattr(
+        subscription.metadata, STOPPED_BY_DELETION, None
+    ):
+        return False
+    stripe.Subscription.modify(
+        subscription.id,
+        cancel_at_period_end=False,
+        metadata={STOPPED_BY_DELETION: ""},  # an empty value removes the key
+    )
+    logger.info("[PAYMENTS.SERVICES] Restored renewal for user_id=%s", user.id)
+    return True
+
+
 def _fetch_stripe_subscriptions(user):
     """
     Fetch subscriptions from Stripe for a user. Returns a list of Stripe subscription

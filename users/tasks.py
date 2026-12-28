@@ -56,6 +56,24 @@ def perform_account_wipe():
     return account_deletion_service.wipe_due_accounts()
 
 
+@shared_task(autoretry_for=(Exception,), retry_backoff=60, max_retries=5)
+def match_renewal_to_deletion(user_id):
+    """
+    Stop a subscription renewing while its owner's account is due for
+    deletion, or let it renew again if they came back. Reads the account's
+    state when it runs, so it doesn't matter what order these run in.
+    """
+    from payments.services import restore_renewal, stop_renewal
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return
+    if user.pending_delete:
+        stop_renewal(user)
+    else:
+        restore_renewal(user)
+
+
 @shared_task
 def reconcile_stale_online_players():
     """

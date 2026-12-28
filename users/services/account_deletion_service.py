@@ -19,8 +19,10 @@ from rest_framework_simplejwt.token_blacklist.models import (
 )
 
 from character.models import PlayerCharacterLink
+from payments.models import UserSubscription
 from payments.services import end_active_subscription
 from users.models import CustomUser, Waitlist
+from users.tasks import match_renewal_to_deletion
 from users.utils import send_email_to_users
 
 logger = logging.getLogger("general")
@@ -94,6 +96,7 @@ def request_deletion(user) -> None:
         # email as a failure to delete the account.
         robust=True,
     )
+    _queue_renewal_change(user)
     logger.info(f"[DELETE ACCOUNT] User {user.id} scheduled for deletion.")
 
 
@@ -105,7 +108,17 @@ def cancel_deletion(user) -> None:
     user.pending_delete = False
     user.delete_at = None
     if cancelled:
+        _queue_renewal_change(user)
         logger.info(f"[DELETE ACCOUNT] User {user.id} signed in; deletion cancelled.")
+
+
+def _queue_renewal_change(user) -> None:
+    # In the background, so a problem reaching Stripe can't stop someone
+    # deleting their account or signing in.
+    if UserSubscription.active_for_user(user) is not None:
+        transaction.on_commit(
+            lambda: match_renewal_to_deletion.delay(user.pk), robust=True
+        )
 
 
 def wipe_due_accounts() -> int:

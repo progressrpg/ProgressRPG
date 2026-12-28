@@ -5,7 +5,7 @@ As you asked, your Progress RPG account and its data will be deleted on {{ delet
 Changed your mind? Sign in before then and your account will be kept, just as it was:
 {{ login_url }}
 
-If you have a paid subscription, it will be cancelled when your account is deleted. To stop payments sooner, email {{ support_email }}.
+If you have a paid subscription, it won't renew, so you won't be charged again. If you come back before it runs out, it will renew as normal. Questions? Email {{ support_email }}.
 
 If you didn't ask for this, sign in to keep your account, then change your password.
 
