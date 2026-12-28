@@ -14,7 +14,7 @@ Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1
 |---|---|---|
 | 0. Count every visit | Opening the app counts as a login, not only typing a password | nothing |
 | 1. Login moment | Full-screen, once a day, plays by itself, skippable. No sound for now | 0 |
-| 2. Reminder emails | Opt-in, user-set time and frequency, auto-pause, click measurement | 0 |
+| 2. Reminder emails | On by default, user-set time and frequency, auto-pause, click measurement | 0 |
 | 3. Streak badges and bonuses | "Best streak" badge in the existing achievements, plus milestone XP | 0 |
 | 4. Streak rewards (later) | Free week or discount | 3 |
 | 5. Sound (later) | Charging sound, saved sound setting, background media player | #602 |
@@ -24,6 +24,10 @@ Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1
 - Past timer activity fills in missing login days, once, with no XP.
 - The login moment plays by itself, with no tap. The charging sound **and its on/off setting** move to Phase 5.
 - Daily login XP stays as it is, including the return to base XP after a break. Bonuses for **reaching** streak milestones are added instead (Phase 3). Repairing a broken streak is out of scope.
+- The first login of the day always triggers the login moment, even with a timer running. It can be skipped but not turned off.
+- Reminders are **on by default**. They resume after a pause when the person returns, and pause without a final email.
+- Weekly reminders have a chosen weekday. Reminders come from Duncan, with replies going to support. No holdout at launch. Send and click records are kept for 12 months.
+- Badges: add "Best streak" and "Days shown up"; remove "Player level".
 
 **Phase 0 was not in the brief, but everything else depends on it.** The app currently records a login only when someone submits their password. "Remember me" sessions last 30 days, so someone who opens the app every day can have a broken streak, get no login moment, and be emailed on days they were here.
 
@@ -56,7 +60,7 @@ Findings come from reading the code; nothing was run.
 - Its copy, "We miss you", breaks the no-guilt rule.
 - **No email has an unsubscribe link.**
 - `send_email_to_users` cannot set headers. `_send_email_message` can, which `List-Unsubscribe` needs.
-- #817 rejected repeated reminders as conflicting with the "no individual pressure" principle. Phase 2 is compatible only because the user opts in and chooses the schedule. That is a main reason to keep it opt-in.
+- #817 rejected repeated reminders as conflicting with the "no individual pressure" principle. Turning reminders on by default reverses that decision, so the default frequency, tone and easy opt-out matter more (section 6, "On by default").
 
 ### Settings and time
 - `/me/preferences/` exposes **booleans only**. A new boolean appears on the Preferences tab with no extra API work.
@@ -72,19 +76,20 @@ Findings come from reading the code; nothing was run.
 ## 3. Answers to "check and propose"
 
 ### 3.1 Reminders and the 7-day inactivity email
-**Proposal: anyone with reminders switched on never gets the inactivity email, including while reminders are paused.**
+**Proposal: retire the 7-day email when reminders launch.** `send_due_reminders()` does nothing while the global reminder switch is on, so nobody can get both.
+
+With reminders on by default, the only people left for the 7-day email would be those who **turned reminders off**. Emailing them anyway would ignore their choice.
 
 | User | Scheduled reminders | 7-day email |
 |---|---|---|
-| Never set up reminders | No | Yes, if that preference is on |
 | Reminders on | Yes | No |
-| Reminders on, auto-paused | No | No |
-| Reminders turned off in settings | No | Yes, if that preference is on |
-| Unsubscribed by email link | No | No (the link turns both off) |
+| Reminders auto-paused | No | No |
+| Reminders turned off or unsubscribed | No | No |
+| Has not visited since launch | No | No |
+| Global reminder switch off | No | Yes, as today |
 
-- It is one extra exclusion in `send_due_reminders()`. It applies only while the global reminder switch is on, so turning reminders off globally does not silence both.
-- Paused users stay excluded: a pause means "we have gone quiet", and a different email should not break that.
-- *Alternative:* retire the 7-day email. Rejected, because it is the only contact for people who never opt in.
+- Hide the old preference while reminders are live. When creating a schedule, **carry over an existing opt-out**: anyone who turned the 7-day email off starts with reminders off.
+- Delete the old service in a later clean-up, once reminders have proved stable.
 
 ### 3.2 Scheduling for per-user times and time zones
 **Proposal: store `next_send_at` (UTC, indexed) per user and scan for due rows every 5 minutes.**
@@ -121,7 +126,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 | Unprompted | Visited with no reminder sent beforehand that day |
 | Did not return | Reminder sent, no visit that day |
 
-**Limit:** this shows correlation, not cause. Reminders go only to people who have not yet visited that day, so comparing "reminded" with "unprompted" is biased. Comparing copy variants is fair because they are assigned at random. Proving that reminders work needs a holdout (question 9).
+**Limit:** this shows correlation, not cause. Reminders go only to people who have not yet visited that day, so comparing "reminded" with "unprompted" is biased. Comparing copy variants is fair because they are assigned at random. Proving that reminders work needs a holdout, which was ruled out for launch.
 
 ---
 
@@ -193,7 +198,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 ### Frontend
 - Extend the existing `WELCOME_MESSAGE` screen in `SupportFlowModal` with a full-screen size, so support navigation, focus trapping and focus return are reused. Coming back from the support menu shows the finished state, not a replay.
 - Gate on `show_login_moment` and remove the `sessionStorage` key.
-- Do not open it over the tutorial, which auto-opens for new users and for unseen steps.
+- If the tutorial is open (new users, unseen steps), wait and show the moment when it closes.
 - **Animation:** fade a colour layer in over a grey layer. Animating a `grayscale()` filter full-screen is slow on low-end phones.
 - **Reduced motion:** use `useReducedMotion`. Show the finished colour scene straight away, with no sweep, scaling or particles.
 - Put the scene behind a `login_moment` feature flag, testers first. Copy and once-a-day fixes ship to everyone.
@@ -221,16 +226,18 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 ### Data model and migrations
 
-**`ReminderSchedule`** (one per user; no row means "never decided")
+**`ReminderSchedule`** (one per user, created on their first visit after launch)
 
 | Field | Purpose |
 |---|---|
-| `enabled` | Off by default |
-| `interval_days` | 1, 2, 3 or 7 |
-| `send_time` | Local wall-clock time |
+| `enabled` | On by default, unless they had turned off the 7-day email |
+| `interval_days` | 1, 2, 3 or 7. Default 3 (question 21) |
+| `weekday` | Weekly only. Defaults to the day it was chosen |
+| `send_time` | Local wall-clock time, default 09:00 |
 | `next_send_at` | UTC, indexed, null when off or paused |
 | `paused_at` | Set by auto-pause |
-| `engaged_from` | Date enabled or resumed, so the pause clock starts fresh |
+| `notice_seen_at` | Nothing is sent until the user has seen the notice |
+| `engaged_from` | Date the notice was seen, or reminders were enabled or resumed, so the pause clock starts fresh |
 
 **`ReminderEmail`** (one per email)
 
@@ -248,25 +255,32 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 *Alternative:* store schedule fields as dynamic preferences. Rejected, because the scan needs an indexed query and that API handles only booleans.
 
+### On by default
+- **Create schedules on visits, not by migration.** `record_daily_visit` creates the row. A bulk migration would start emailing every dormant account for two weeks, which risks spam complaints and harms delivery of all other email.
+- **Tell people first.** The finished login moment shows one notice: "We'll send a gentle reminder every few days at 9am. Change or turn off." Store `notice_seen_at` on the schedule, and send nothing until it is set.
+- **Time zone:** the notice names the zone in use. If the browser's zone differs, offer to switch. This matters most for older accounts still on UTC.
+- **Only email confirmed addresses** (`is_confirmed`).
+- **Consent:** default-on email may need a different legal basis from opt-in. Question 11 must be answered **before launch**.
+
 ### How a send works
 1. Every 5 minutes, select due rows with `select_for_update(skip_locked=True)`, matching the waitlist service. This prevents overlapping scans from claiming the same row.
 2. Work out the slot's logical day, then, in order:
    - More than 3 hours late: skip.
-   - Account inactive or pending deletion: skip.
+   - Account inactive, unconfirmed or pending deletion, or notice not yet seen: skip.
    - Already visited that logical day: skip.
    - Quiet for `reminder_pause_after_days` or more: pause and stop.
    - Otherwise: create the `ReminderEmail` and queue the send after commit.
 3. Set `next_send_at` to the next slot in every case except a pause.
 4. The send task takes only the reminder ID, so no address sits in Redis. It **re-checks** for a visit, opt-out or stale slot, sends, then sets `sent_at`. If `sent_at` is already set, it does nothing.
 
-**Auto-pause:** quiet days are counted from the latest of last visit, last click and `engaged_from`. The next visit resumes reminders automatically (question 6).
+**Auto-pause:** quiet days are counted from the latest of last visit, last click and `engaged_from`. The next visit resumes reminders automatically. No email announces the pause.
 
 **Delivery guarantee:** if the worker dies between sending and saving `sent_at`, a retry could send twice. This is rare and accepted.
 
 ### Copy rotation
 - Keep subjects and bodies in one Python file with permanent IDs. **Changed wording gets a new ID**, or results mix.
 - Pick each at random, excluding the one that user received last. A fixed order would confuse variant with timing.
-- Use one shared `.txt` and `.html` template for layout.
+- Use one shared `.txt` and `.html` template for layout. Sign as Duncan, and set `Reply-To` to the support address, since the sender is a no-reply address.
 - Start with about 4 subjects and 4 bodies. More would spread a small user base too thinly to compare.
 - Tone examples: "Your village is here when you want it", "One tiny thing, if you fancy it". Never "we miss you", streak counts, or days since the last visit.
 
@@ -292,12 +306,12 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 ### Frontend
 - "Reminders" section on the Preferences tab: on/off, frequency, time, the time zone in use, and next send time. When paused, say "Paused while you were away" with a resume button.
-- When enabling, ask the user to confirm the time zone if the browser's differs, reusing the existing hint. This matters most for older accounts on UTC.
+- For weekly reminders, show a weekday picker.
 - `/unsubscribe/:token` page with one **button**. Never unsubscribe on page load, because scanners open links.
-- One quiet invitation in the finished login moment, shown only when no schedule row exists. "No thanks" creates a disabled row, so it never returns.
+- The one-off notice described in "On by default", with "Change" and "Turn off" actions.
 
 ### Changes to the existing inactivity email
-- Exclude users with reminders on (3.1).
+- Stop sending while reminders are live (3.1). The other fixes still matter until then.
 - Add the unsubscribe link and headers.
 - Replace "We miss you" and "in case you'd forgotten" with neutral copy.
 
@@ -305,6 +319,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 - Add reminders and click measurement to the privacy policy, in both `docs/legal/privacy-policy.md` and `PrivacyPolicyPage.tsx`.
 - `perform_account_wipe` keeps the user row, so it must explicitly delete both reminder tables' rows and clear the unsubscribe token.
 - Include reminder settings and history in the user data download.
+- Prune reminder records after 12 months.
 - Keep offers out of reminders. Promotional content may change the legal basis (question 11).
 
 ### Tests
@@ -312,6 +327,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 - **Scan:** each skip rule, late slot, pause at exactly x days, resume on visit, fresh clock on enabling, global switch off, overlapping scans.
 - **Send task:** visit between queueing and sending, retry after success, headers present, key not derived from user data.
 - **Coexistence:** every row of the table in 3.1.
+- **On by default:** no row for dormant users, nothing sent before the notice is seen, an old opt-out is carried over, unconfirmed addresses skipped.
 - **Click:** first click wins, unknown key gives `204`, key gives no access.
 - **Unsubscribe:** page load changes nothing, one-click works without cookies, works when globally off.
 - **Copy:** every subject and body pair renders; no banned phrases.
@@ -319,7 +335,8 @@ Each user-day falls into one reporting group, derived from existing rows:
 - **Account:** wipe and data download cover the new rows.
 
 ### Risks
-- **Morning bursts:** many users will pick 09:00, and the single worker also runs timer jobs every 30 seconds. Keep one task per email, watch queue delay, and check Resend's current limits before launch.
+- **Unwanted email:** people who never asked are more likely to mark reminders as spam. Watch unsubscribe and complaint rates from day one, and enable for testers first.
+- **Morning bursts:** most users will stay on 09:00, and the single worker also runs timer jobs every 30 seconds. Keep one task per email, watch queue delay, and check Resend's current limits before launch.
 - **Resend click tracking:** if enabled, it rewrites links and adds a second tracker. Confirm it is off.
 - **Rate limiting:** existing endpoints limit by `ip`, and I found no proxy-header setting. Behind Render that may group all visitors together. Check before copying the pattern to click or unsubscribe.
 - **Staggered deploys:** `web` migrates before the workers update. Keep migrations additive and leave the switch off until all three services are healthy.
@@ -331,16 +348,16 @@ Each user-day falls into one reporting group, derived from existing rows:
 3. **2.3** Next-slot calculation with its tests. No sending yet.
 4. **2.4** Settings API, plus recompute on time zone and day-start changes.
 5. **2.5** Copy file, templates and send task.
-6. **2.6** Scan, auto-pause, resume, inactivity exclusion and Beat entry. Switch stays off.
+6. **2.6** Scan, auto-pause, resume, record pruning, inactivity hand-over and Beat entry. Switch stays off.
 7. **2.7** Click endpoint and frontend key handling.
-8. **2.8** Preferences section.
-9. **2.9** Privacy policy, then a staging test with real inboxes.
-10. **2.10** Enable. Add the login-moment invitation.
+8. **2.8** Preferences section, and the first-time notice with schedule creation on visit.
+9. **2.9** Privacy policy and consent check (question 11), then a staging test with real inboxes.
+10. **2.10** Enable for testers, then everyone.
 11. **2.11** Read-only admin report: sent, clicked and same-day returns by variant, plus the groups in 3.4.
 
 ---
 
-## 7. Phase 3: Streak badges and milestone bonuses
+## 7. Phase 3: Badges and milestone bonuses
 
 ### Decision: use best streak, not current streak
 Achievements are calculated live from a value. A badge based on the *current* streak would **disappear when the streak breaks**, which is loss framing. `max_login_streak` never goes down.
@@ -352,27 +369,29 @@ None.
 - Add a `streak` entry to `ACHIEVEMENT_DEFINITIONS`: label "Best streak", thresholds 3, 7, 14, 30, 100 (five, to match `TIER_COLORS`).
 - Add `player.user.max_login_streak` to the values. It shares the cached login query that `login_streak` already uses.
 - The serializer shape is unchanged.
-- Recommended companion: a "Days shown up" badge from `days_logged_in`, thresholds 5, 20, 50, 150, 365. It rewards irregular attendance, which suits this audience better than streaks alone (question 7).
+- Add a "Days shown up" badge from `days_logged_in`, thresholds 5, 20, 50, 150, 365. It rewards irregular attendance, which suits this audience better than streaks alone.
+- Remove the `level` entry. Player level itself is unchanged. This leaves four badges: total time, activities, best streak, days shown up.
 
 ### Milestone bonuses
-- Pay extra XP when a streak **reaches** a milestone, starting with 5 days, on top of the normal daily XP. The bonus is not limited by `daily_login_max_xp`.
+- Amounts: +50 XP at 5 days, +100 at 10, +300 at 30, then +300 every further 30 days.
+- Pay extra XP when a streak **reaches** a milestone, on top of the normal daily XP. The bonus is not limited by `daily_login_max_xp`.
 - Pay it **every time** a streak reaches the milestone, not only the first. After a break, that gives people something to look forward to.
 - Add it inside `calculate_daily_login_reward`, which feeds both the award and the amount shown, so the two always match.
-- **No award table is needed.** The reward runs once per logical day, and a run of days equals exactly 5 only once.
+- **No award table is needed.** The reward runs once per logical day, and a run of days passes each milestone only once.
 - Keep milestones and amounts in one small mapping next to the reward code. Move them to `GameSettings` only if you need to tune them without a deploy.
 - Return the bonus separately as `login_milestone_bonus_xp`, so the login moment can say "5 days in a row: +50 XP". Do not announce missed or upcoming bonuses.
 
 ### Frontend
 - Badges render from the API, so they appear automatically in the Infobar and on the Account page.
 - Add a days unit to `formatAchievementValue`, so the tooltip reads "3 days to next tier".
-- Check the Infobar row at mobile width with 4 or 5 badges.
+- Remove the `level` special case in `AchievementBadges.tsx`, and check the row at mobile width with four badges.
 
 ### Tests
 - The badge keeps its tier after a streak breaks. This is the key test.
-- Milestone bonus paid on day 5, not on days 4 or 6, not twice in one day, and again after a break and a new run of 5.
+- Milestone bonus paid on days 5, 10, 30, 60 and 90, not on days 4 or 6, not twice in one day, and again after a break and a new run of 5.
 - Threshold boundaries, and a user with no logins.
 - No extra login query per player.
-- Existing tests to update: `PlayerAchievementGoalsTest` builds players without a `user`, and three tests in `users` and `api` expect exactly 3 achievements.
+- Existing tests to update: `PlayerAchievementGoalsTest` builds players without a `user`, and three tests in `users` and `api` expect exactly 3 achievements. The new count is 4, and level-based cases need replacing.
 - Vitest for the days unit.
 
 ### Risks
@@ -381,9 +400,8 @@ None.
 - Badges are not stored, so there is no "just earned" moment. Phase 4 needs stored awards; do not add them here.
 
 ### Tasks
-1. **3.1** Best streak badge, days unit and test updates.
+1. **3.1** Add both badges and remove level in one change, so nobody's badge row shrinks first. Includes the days unit and test updates.
 2. **3.2** Milestone XP bonus.
-3. **3.3** "Days shown up" badge, if approved.
 
 ---
 
@@ -432,7 +450,7 @@ Outline only.
 | `users/services/login_services.py` | 0, 1, 3 | Visit recording; remove old messages; milestone bonus |
 | `users/services/reminder_service.py` (**new**) | 2 | Next slot, scan, pause. Different rules from the inactivity service |
 | `users/reminder_copy.py` (**new**) | 2 | Copy variants |
-| `users/services/inactivity_reminder_service.py` | 2 | Exclusion, copy, unsubscribe |
+| `users/services/inactivity_reminder_service.py` | 2 | Copy, unsubscribe, then stop while reminders are live |
 | `users/tasks.py`, `progress_rpg/celery.py` | 2 | Scan task, send task, schedule; account wipe |
 | `users/dynamic_preferences_registry.py` | 5 | Sound setting |
 | `users/achievements.py` | 3 | Badge definitions |
@@ -467,29 +485,16 @@ During development, run only the relevant test files. Ask the maintainer to run 
 
 ## 12. Open questions
 
-Questions 1, 2, 3 and 5 are answered; see "Decisions from review". Original numbers are kept.
+Original numbers are kept. Everything not listed is decided.
 
-**Phase 1, not blocking**
+**Needed before reminders launch**
 
-4. What should turn from grey to colour in the long run (village, character, abstract scene), and who supplies the art? *Recommended: start with the abstract scene.*
+11. Who can check the privacy wording and email consent rules? Reminders being on by default makes this a launch requirement.
+21. How often should default reminders go out? *Recommended: every 3 days, about 4 emails before the 14-day pause. Daily would mean about 13 to someone who never asked.*
+22. Is it right to retire the 7-day email once reminders are live (3.1)? *Recommended: yes.*
 
-**Needed before Phase 2 or 3**
+**Assumed unless changed**
 
-6. After an auto-pause, should reminders resume when the person returns? *Recommended: yes, with a short note in settings.*
-7. Add the "Days shown up" badge alongside best streak? *Recommended: yes.*
-8. Confirm the defaults: opt-in; daily, every 2 days, every 3 days or weekly; 09:00; pause after 14 days, set by you for everyone rather than by each user.
-9. Do you want a holdout, such as skipping 10% of reminders at random? It is the only way to show reminders cause returns, but some people would miss emails they asked for. *Recommended: not at launch.*
-10. How long should reminder send and click records be kept? *Recommended: 12 months.*
-11. Can someone qualified check the privacy wording and email consent rules, especially before any offers go out by email?
-13. Which milestones pay a bonus, and how much XP? *Recommended: 5, 10 and 30 days at +50, +100 and +300 XP, then +300 every further 30 days.*
-14. Can people turn the login moment off for good, not just skip it? *Recommended: yes, a switch on the Preferences tab.*
-15. Should the login moment play if a timer is already running? *Recommended: no, show it on the next visit that day without one.*
-16. When should the app first offer reminders? *Recommended: on the third day someone visits, not the first.*
-17. Should people choose which weekday a weekly reminder arrives? *Recommended: yes, default to the day they set it up.*
-18. When reminders pause, should one last email say so? *Recommended: no, just go quiet.*
-19. Who are reminders from, and can people reply? The current sender is a no-reply address. *Recommended: from Duncan, with replies going to support.*
-20. What result would make this a success? *Recommended: more new users visiting on 3 or more days in their second week.*
-
-**Later**
-
-12. Should Phase 4 rewards trigger on streaks or on total days? *Recommended: total days.*
+20. Success measure: more new users visiting on 3 or more days in their second week.
+12. Phase 4 rewards trigger on total days, not streaks.
+4. The login moment starts with the abstract scene. Long-term artwork is undecided.
