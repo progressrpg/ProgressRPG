@@ -143,10 +143,12 @@ class LoginPayloadSerializer(serializers.Serializer):
     login_streak = serializers.IntegerField()
     login_event_at = serializers.DateTimeField(allow_null=True)
     login_reward_xp = serializers.IntegerField()
+    days_logged_in = serializers.IntegerField()
+    show_login_moment = serializers.BooleanField()
     logical_day_ends_at = serializers.DateTimeField()
 
 
-class FetchInfoResponseSerializer(serializers.Serializer):
+class FetchInfoResponseSerializer(LoginPayloadSerializer):
     success = serializers.BooleanField()
     message = serializers.CharField()
     build_number = serializers.CharField()
@@ -155,11 +157,6 @@ class FetchInfoResponseSerializer(serializers.Serializer):
     activity_timer = serializers.JSONField()
     population_centre = serializers.JSONField(allow_null=True)
     xp_mods = serializers.ListField(child=serializers.JSONField())
-    login_state = serializers.CharField()
-    login_streak = serializers.IntegerField()
-    login_event_at = serializers.DateTimeField(allow_null=True)
-    login_reward_xp = serializers.IntegerField()
-    logical_day_ends_at = serializers.DateTimeField()
     announcement_unread_count = serializers.IntegerField()
     free_timer_limit_seconds = serializers.IntegerField()
     game_settings = serializers.JSONField()

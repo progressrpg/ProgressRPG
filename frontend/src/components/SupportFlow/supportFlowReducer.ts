@@ -74,6 +74,7 @@ const initialCtx = (entrypoint: string | null = null) => ({
   welcomeMessageLoginState: "none",
   welcomeMessageLoginStreak: 0,
   welcomeMessageRewardXp: 0,
+  welcomeMessageDaysLoggedIn: 0,
   xpGained: null,
   rewardBaseXp: null,
   rewardXpMultiplier: null,
@@ -126,6 +127,7 @@ export function supportFlowReducer(state: LooseFlowState, event: Record<string, 
               : "none",
           welcomeMessageLoginStreak: normalizedStreak,
           welcomeMessageRewardXp: normalizedRewardXp,
+          welcomeMessageDaysLoggedIn: Number(event.daysLoggedIn) || 0,
         },
       };
       }

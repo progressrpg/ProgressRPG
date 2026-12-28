@@ -7,22 +7,25 @@ interface WelcomeMessageScreenProps {
   loginState?: string;
   loginStreak?: number;
   loginRewardXp?: number;
+  daysLoggedIn?: number;
   onStart?: () => void;
   onSupport?: () => void;
 }
 
-function getWelcomeMessage(loginState: string | undefined, loginStreak: number | undefined): string {
+const FALLBACK_MESSAGE = "Welcome back! You showed up today.";
+
+// Never mentions a streak ending, a gap, or time away: a player coming back
+// after a break sees the total they've built up instead.
+function getWelcomeMessage(loginState: string | undefined, loginStreak = 0, daysLoggedIn = 0): string {
   switch (loginState) {
     case "first_login_ever":
       return "Welcome to Progress RPG. Let's get started!";
-    case "already_logged_today":
-      return `Welcome back! You logged in earlier today. You have logged in for ${loginStreak} day${loginStreak !== 1 ? "s" : ""} in a row.`;
     case "streak_continues":
-      return `Welcome back! Your login streak is now ${loginStreak} day${loginStreak !== 1 ? "s" : ""}.`;
+      return loginStreak > 1 ? `Welcome back! That's ${loginStreak} days in a row.` : FALLBACK_MESSAGE;
     case "streak_reset":
-      return "Welcome back, we missed you! Your login streak has been reset.";
+      return daysLoggedIn > 1 ? `Welcome back! You've shown up on ${daysLoggedIn} days.` : FALLBACK_MESSAGE;
     default:
-      return "Welcome back! You showed up today.";
+      return FALLBACK_MESSAGE;
   }
 }
 
@@ -30,10 +33,11 @@ export default function WelcomeMessageScreen({
   loginState,
   loginStreak,
   loginRewardXp,
+  daysLoggedIn,
   onStart,
   onSupport,
 }: WelcomeMessageScreenProps) {
-  const message = getWelcomeMessage(loginState, loginStreak);
+  const message = getWelcomeMessage(loginState, loginStreak, daysLoggedIn);
 
   return (
     <div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchInfo, recordVisit } from "../api/gameData";
+import { fetchInfo, markLoginMomentSeen as postLoginMomentSeen, recordVisit } from "../api/gameData";
 import { useAuth } from '../context/AuthContext';
 import type {
   Player,
@@ -24,6 +24,8 @@ export function useBootstrapGameData() {
   const [loginStreak, setLoginStreak] = useState<number>(0);
   const [loginEventAt, setLoginEventAt] = useState<string | null>(null);
   const [loginRewardXp, setLoginRewardXp] = useState<number>(0);
+  const [daysLoggedIn, setDaysLoggedIn] = useState<number>(0);
+  const [showLoginMoment, setShowLoginMoment] = useState<boolean>(false);
   const [logicalDayEndsAt, setLogicalDayEndsAt] = useState<string | null>(null);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +40,18 @@ export function useBootstrapGameData() {
     setLoginStreak(Number(payload.login_streak) || 0);
     setLoginEventAt(payload.login_event_at || null);
     setLoginRewardXp(Number(payload.login_reward_xp) || 0);
+    setDaysLoggedIn(Number(payload.days_logged_in) || 0);
+    setShowLoginMoment(payload.show_login_moment === true);
     setLogicalDayEndsAt(payload.logical_day_ends_at || null);
+  }, []);
+
+  const markLoginMomentSeen = useCallback(() => {
+    // Cleared locally first, so leaving the timer page and coming back doesn't
+    // repeat it even if the request fails.
+    setShowLoginMoment(false);
+    postLoginMomentSeen().catch((err) => {
+      console.error('[Bootstrap] Error marking login moment seen:', err);
+    });
   }, []);
 
   useEffect(() => {
@@ -50,6 +63,8 @@ export function useBootstrapGameData() {
         setLoginStreak(0);
         setLoginEventAt(null);
         setLoginRewardXp(0);
+        setDaysLoggedIn(0);
+        setShowLoginMoment(false);
         setLogicalDayEndsAt(null);
         setLoading(false);
       };
@@ -135,6 +150,9 @@ export function useBootstrapGameData() {
     loginStreak,
     loginEventAt,
     loginRewardXp,
+    daysLoggedIn,
+    showLoginMoment,
+    markLoginMomentSeen,
     announcementUnreadCount,
     buildNumber,
     freeTimerLimitSeconds,

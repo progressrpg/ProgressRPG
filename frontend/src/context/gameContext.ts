@@ -33,6 +33,10 @@ export interface GameContextValue {
   loginStreak: number;
   loginEventAt: string | null;
   loginRewardXp: number;
+  daysLoggedIn: number;
+  /** Today's welcome message hasn't been shown yet. */
+  showLoginMoment: boolean;
+  markLoginMomentSeen: () => void;
   announcementUnreadCount: number;
   setAnnouncementUnreadCount: Dispatch<SetStateAction<number>>;
   loading: boolean;

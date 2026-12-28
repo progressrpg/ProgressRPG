@@ -29,6 +29,7 @@ interface OpenWelcomeMessageOptions {
   loginState?: string;
   loginStreak?: number;
   loginRewardXp?: number;
+  daysLoggedIn?: number;
 }
 
 interface SupportFlowOptions {
@@ -53,8 +54,8 @@ export function useSupportFlow({ onStartActivity }: SupportFlowOptions = {}) {
   const flowStateRef = useRef<FlowState>(flowState);
   useEffect(() => { flowStateRef.current = flowState; }, [flowState]);
 
-  const openWelcomeMessage = useCallback(({ loginState = "none", loginStreak = 0, loginRewardXp = 0 }: OpenWelcomeMessageOptions = {}): void => {
-    flowDispatch({ type: "OPEN_WELCOME_MESSAGE", loginState, loginStreak, loginRewardXp });
+  const openWelcomeMessage = useCallback(({ loginState = "none", loginStreak = 0, loginRewardXp = 0, daysLoggedIn = 0 }: OpenWelcomeMessageOptions = {}): void => {
+    flowDispatch({ type: "OPEN_WELCOME_MESSAGE", loginState, loginStreak, loginRewardXp, daysLoggedIn });
   }, []);
 
   const openActivityReward = useCallback(

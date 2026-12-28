@@ -66,6 +66,7 @@ export default function SupportFlowModal({ state, dispatch, onConfirmActivity }:
             loginState={ctx.welcomeMessageLoginState}
             loginStreak={ctx.welcomeMessageLoginStreak}
             loginRewardXp={ctx.welcomeMessageRewardXp}
+            daysLoggedIn={ctx.welcomeMessageDaysLoggedIn}
             onStart={close}
             onSupport={() => dispatch({ type: "GO_SUPPORT_MENU", origin: "reward" })}
           />

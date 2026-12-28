@@ -393,6 +393,9 @@ class Player(LevelProgressionMixin, models.Model):
     tutorial_steps_seen: models.ManyToManyField = models.ManyToManyField(
         "TutorialStep", blank=True, related_name="seen_by"
     )
+    # Logical day the login moment (the welcome message) was last shown. Kept
+    # here rather than in the browser so it shows once a day, not once a device.
+    login_moment_seen_on = models.DateField(null=True, blank=True)
     # onboarding = models.JSONField(default=dict, blank=True)
 
     @property

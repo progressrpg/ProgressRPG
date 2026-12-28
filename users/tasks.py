@@ -73,6 +73,7 @@ def perform_account_wipe():
         player.xp = 0
         player.level = 1
         player.last_seen = None
+        player.login_moment_seen_on = None
         player.active_connections = 0
         player.is_online = False
         user.logins.all().delete()

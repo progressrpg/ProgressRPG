@@ -97,6 +97,10 @@ export interface LoginPayload {
   login_streak: number;
   login_event_at: string | null;
   login_reward_xp: number;
+  /** Total days the player has shown up, streak or not. */
+  days_logged_in: number;
+  /** True until today's welcome message has been shown, on any device. */
+  show_login_moment: boolean;
   /** When the player's current day ends, in their own timezone and cutoff. */
   logical_day_ends_at: string;
 }

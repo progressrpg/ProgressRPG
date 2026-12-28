@@ -8,7 +8,7 @@ from django.db import connection
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from progression.day_boundaries import logical_date_for
 from progression.models import PlayerActivity
@@ -146,6 +146,8 @@ class VisitApiTest(APITestCase):
                 "login_streak",
                 "login_event_at",
                 "login_reward_xp",
+                "days_logged_in",
+                "show_login_moment",
                 "logical_day_ends_at",
             },
         )
@@ -155,6 +157,61 @@ class VisitApiTest(APITestCase):
     def test_record_visit_requires_auth(self):
         self.client.force_authenticate(user=None)
         self.assertEqual(self.client.post(reverse("me-record-visit")).status_code, 401)
+
+
+class LoginMomentApiTest(APITestCase):
+    def setUp(self):
+        self.user = user_factory(with_player=True)
+
+    def _client(self):
+        """A separate device: own client, freshly loaded user."""
+        client = APIClient()
+        client.force_authenticate(user=CustomUser.objects.get(pk=self.user.pk))
+        return client
+
+    def _shown(self, client=None):
+        res = (client or self._client()).get(reverse("fetch_info"))
+        return res.data["show_login_moment"]
+
+    def test_shows_until_seen_then_not_again_that_day_on_any_device(self):
+        self.assertTrue(self._shown())
+        self.assertTrue(self._shown())  # loaded elsewhere, but never displayed
+
+        res = self._client().post(reverse("me-login-moment-seen"))
+        self.assertEqual(res.status_code, 204)
+
+        self.assertFalse(self._shown())
+        # Logging in again with a password doesn't bring it back.
+        UserLogin.objects.create(user=self.user)
+        self.assertFalse(self._shown())
+
+    def test_shows_again_once_the_players_day_rolls_over(self):
+        # 01:30 UTC is still the previous day under the default 02:00 cutoff.
+        late_evening = datetime(2026, 8, 21, 1, 30, tzinfo=dt_timezone.utc)
+        with patch("django.utils.timezone.now", return_value=late_evening):
+            self.assertTrue(self._shown())
+            self._client().post(reverse("me-login-moment-seen"))
+            self.assertFalse(self._shown())
+
+        after_cutoff = late_evening + timedelta(hours=1)
+        with patch("django.utils.timezone.now", return_value=after_cutoff):
+            res = self._client().post(reverse("me-record-visit"))
+            self.assertTrue(res.data["show_login_moment"])
+            self.assertEqual(res.data["days_logged_in"], 2)
+
+    def test_total_days_counts_days_not_logins_and_survives_a_gap(self):
+        now = timezone.now()
+        for days_ago in (9, 9, 8, 4):
+            seed_login(self.user, now - timedelta(days=days_ago))
+
+        res = self._client().get(reverse("fetch_info"))
+
+        self.assertEqual(res.data["login_state"], "streak_reset")
+        self.assertEqual(res.data["days_logged_in"], 4)
+
+    def test_marking_seen_requires_auth(self):
+        res = APIClient().post(reverse("me-login-moment-seen"))
+        self.assertEqual(res.status_code, 401)
 
 
 class BackfillLoginsFromActivityTest(TestCase):

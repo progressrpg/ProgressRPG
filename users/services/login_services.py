@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.db import transaction
 
 from progression.day_boundaries import current_logical_date, logical_day_bounds
-from users.models import CustomUser, UserLogin
+from users.models import CustomUser, Player, UserLogin
 
 LOGIN_STATE_NONE = "none"
 LOGIN_STATE_FIRST_LOGIN_EVER = "first_login_ever"
@@ -45,11 +45,35 @@ def record_daily_visit(user) -> bool:
 
 def get_login_payload(user) -> dict:
     """
-    Login fields for API responses: the login state, plus when the player's
-    current day ends so an open tab knows when to record the next visit.
+    Login fields for API responses: the login state, whether today's login
+    moment is still to be shown, and when the player's current day ends so an
+    open tab knows when to record the next visit.
     """
-    _, day_end = logical_day_bounds(user, current_logical_date(user))
-    return {**get_login_state(user), "logical_day_ends_at": day_end.isoformat()}
+    today = current_logical_date(user)
+    _, day_end = logical_day_bounds(user, today)
+    login_state = get_login_state(user)
+
+    show_login_moment = False
+    if login_state["login_state"] != LOGIN_STATE_NONE:
+        seen_on = user.player.login_moment_seen_on
+        # "<" not "!=": changing timezone can move today back a day, which
+        # shouldn't show it again.
+        show_login_moment = seen_on is None or seen_on < today
+
+    return {
+        **login_state,
+        "days_logged_in": user.days_logged_in,
+        "show_login_moment": show_login_moment,
+        "logical_day_ends_at": day_end.isoformat(),
+    }
+
+
+def mark_login_moment_seen(user) -> None:
+    """Record that today's login moment has been shown to the player."""
+    # A queryset update, so this can't write back other stale player fields.
+    Player.objects.filter(user=user).update(
+        login_moment_seen_on=current_logical_date(user)
+    )
 
 
 def get_login_state(user):
@@ -107,22 +131,6 @@ def get_login_state(user):
     }
 
 
-def update_login_streak(user):
-    """Return a user-facing login message derived from UserLogin history."""
-    login_state = get_login_state(user)
-    streak = login_state["login_streak"]
-
-    if login_state["login_state"] == LOGIN_STATE_FIRST_LOGIN_EVER:
-        return "Welcome! This is your first login, starting your streak."
-    if login_state["login_state"] == LOGIN_STATE_ALREADY_LOGGED_TODAY:
-        return "Welcome back! You logged in earlier today."
-    if login_state["login_state"] == LOGIN_STATE_STREAK_CONTINUES:
-        return f"Welcome back! Your login streak is now {streak} days."
-    if login_state["login_state"] == LOGIN_STATE_STREAK_RESET:
-        return "Welcome back, we missed you! Your login streak has been reset."
-    return ""
-
-
 def calculate_daily_login_reward(login_state: str, streak: int) -> int:
     """Return XP reward for a qualifying daily login event."""
     if login_state == LOGIN_STATE_ALREADY_LOGGED_TODAY:
@@ -143,7 +151,7 @@ def calculate_daily_login_reward(login_state: str, streak: int) -> int:
 
 
 def handle_first_login_of_day(user):
-    """Apply daily login reward and return the login message."""
+    """Apply the daily login reward."""
     login_state_data = get_login_state(user)
     reward_xp = calculate_daily_login_reward(
         login_state=login_state_data["login_state"],
@@ -152,5 +160,3 @@ def handle_first_login_of_day(user):
 
     if reward_xp > 0:
         user.player.add_xp(reward_xp)
-
-    return update_login_streak(user)

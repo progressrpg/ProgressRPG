@@ -105,7 +105,7 @@ describe("SupportFlowModal", () => {
     await user.click(screen.getByRole("button", { name: "Open" }));
     expect(screen.getByRole("heading", { name: "Welcome!" })).toBeInTheDocument();
     expect(
-      screen.getByText("Welcome back! Your login streak is now 4 days.")
+      screen.getByText("Welcome back! That's 4 days in a row.")
     ).toBeInTheDocument();
     expect(
       screen.getByText("You earned +16 XP from today's login.")
@@ -116,23 +116,23 @@ describe("SupportFlowModal", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders repeat-login welcome copy", async () => {
+  it.each([
+    ["first_login_ever", "Welcome to Progress RPG. Let's get started!"],
+    ["streak_continues", "Welcome back! That's 4 days in a row."],
+    ["streak_reset", "Welcome back! You've shown up on 23 days."],
+    ["already_logged_today", "Welcome back! You showed up today."],
+  ])("welcomes a player in state %s without mentioning a gap or loss", async (loginState, message) => {
     const user = userEvent.setup();
     render(
       <Fixture
         initialEvent="OPEN_WELCOME_MESSAGE"
-        initialEventPayload={{ loginState: "already_logged_today", loginStreak: 4 }}
+        initialEventPayload={{ loginState, loginStreak: 4, daysLoggedIn: 23 }}
       />
     );
     await user.click(screen.getByRole("button", { name: "Open" }));
-    expect(
-      screen.getByText(
-        "Welcome back! You logged in earlier today. You have logged in for 4 days in a row."
-      )
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/You earned \+\d+ XP from today's login\./)
-    ).not.toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/reset|lost|missed|streak/i);
+    expect(screen.queryByText(/You earned/)).not.toBeInTheDocument();
   });
 
   it("opens activity reward screen", async () => {

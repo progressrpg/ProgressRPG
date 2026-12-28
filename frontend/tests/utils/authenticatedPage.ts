@@ -69,6 +69,7 @@ function withSettledTimerBootstrap(payload: unknown): unknown {
     login_event_at: null,
     loginEventAt: null,
     login_reward_xp: 0,
+    show_login_moment: false,
     loginRewardXp: 0,
     login_streak: 0,
     loginStreak: 0,

@@ -81,7 +81,11 @@ from core.models import Announcement, GameSettings, PlayerAnnouncementState
 from gameplay.models import ActivityTimer
 from gameplay.serializers import ActivityTimerSerializer
 from gameplay.services.xp_modifiers import handle_online_login
-from users.services.login_services import get_login_payload, record_daily_visit
+from users.services.login_services import (
+    get_login_payload,
+    mark_login_moment_seen,
+    record_daily_visit,
+)
 
 from progression.serializers import PlayerActivitySerializer
 
@@ -572,6 +576,13 @@ class MeViewSet(viewsets.ViewSet):
         record_daily_visit(request.user)
         return Response(get_login_payload(request.user))
 
+    @extend_schema(request=None, responses={204: None})
+    @action(detail=False, methods=["post"])
+    def login_moment_seen(self, request):
+        """Record that today's welcome message has been shown."""
+        mark_login_moment_seen(request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @extend_schema(
         request=inline_serializer(
             name="MarkTutorialStepsSeenRequest",
@@ -943,6 +954,8 @@ class FetchInfoAPIView(APIView):
             "login_streak": login_state_data["login_streak"],
             "login_event_at": login_state_data["login_event_at"],
             "login_reward_xp": login_state_data["login_reward_xp"],
+            "days_logged_in": login_state_data["days_logged_in"],
+            "show_login_moment": login_state_data["show_login_moment"],
             "logical_day_ends_at": login_state_data["logical_day_ends_at"],
             "announcement_unread_count": PlayerAnnouncementState.unread_count_for_player(
                 player

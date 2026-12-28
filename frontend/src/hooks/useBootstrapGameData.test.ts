@@ -116,6 +116,28 @@ describe("useBootstrapGameData", () => {
     expect(result.current.error).toBe("Something went wrong while loading game data.");
   });
 
+  it("marks the login moment seen locally even if telling the server fails", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockUseAuth.mockReturnValue({ isAuthenticated: true, loading: false });
+    mockApiFetch.mockImplementation((path: string) =>
+      path === "/me/login_moment_seen/"
+        ? Promise.reject(new Error("nope"))
+        : Promise.resolve({ player: null, days_logged_in: 23, show_login_moment: true })
+    );
+    const { result } = renderHook(() => useBootstrapGameData());
+    await waitFor(() => expect(result.current.showLoginMoment).toBe(true));
+    expect(result.current.daysLoggedIn).toBe(23);
+
+    await act(async () => { result.current.markLoginMomentSeen(); });
+
+    expect(result.current.showLoginMoment).toBe(false);
+    expect(mockApiFetch).toHaveBeenCalledWith(
+      "/me/login_moment_seen/",
+      expect.objectContaining({ method: "POST" })
+    );
+    consoleError.mockRestore();
+  });
+
   describe("when the tab is still open after the player's day ends", () => {
     const loginFields = (dayEndsAt: string) => ({
       login_state: "streak_continues",

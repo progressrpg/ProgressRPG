@@ -218,8 +218,8 @@ Each user-day falls into one reporting group, derived from existing rows:
 - **Sensory load:** no flashing, and gentle colour changes, since it plays without being asked.
 
 ### Tasks
-1. **1.1** Replace the streak-reset copy, add `days_logged_in`, delete the unused backend messages.
-2. **1.2** Server-driven once-a-day gate (closes #809).
+1. ✅ **1.1** Replace the streak-reset copy, add `days_logged_in`, delete the unused backend messages.
+2. ✅ **1.2** Server-driven once-a-day gate (closes #809).
 3. **1.3** Greyscale-to-colour fade, skip and reduced motion, behind the flag.
 4. **1.4** Tester feedback, then enable for all.
 

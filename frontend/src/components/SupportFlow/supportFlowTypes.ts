@@ -17,6 +17,7 @@ export interface FlowCtx {
   welcomeMessageLoginState?: string;
   welcomeMessageLoginStreak?: number;
   welcomeMessageRewardXp?: number;
+  welcomeMessageDaysLoggedIn?: number;
   xpGained?: number | null;
   rewardBaseXp?: number | null;
   rewardXpMultiplier?: number | null;

@@ -35,8 +35,6 @@ export interface ResultsData {
   taskId: number | null;
 }
 
-const WELCOME_MESSAGE_LAST_EVENT_KEY = "supportFlow_lastLoginEventAtShown";
-
 interface SelectedEntity {
   name: string;
   id?: number | string | null;
@@ -80,42 +78,47 @@ function parseCompletionResponse(completion: Awaited<ReturnType<ReturnType<typeo
 }
 
 function useWelcomeMessageEffect({
+  showLoginMoment,
+  markLoginMomentSeen,
+  isFlowOpen,
   loginState,
   loginStreak,
-  loginEventAt,
   loginRewardXp,
+  daysLoggedIn,
   openWelcomeMessage,
 }: {
+  showLoginMoment: boolean;
+  markLoginMomentSeen: () => void;
+  isFlowOpen: boolean;
   loginState: string;
   loginStreak: number;
-  loginEventAt: string | null;
   loginRewardXp: number;
+  daysLoggedIn: number;
   openWelcomeMessage: (args: {
     loginState: string;
     loginStreak: number;
     loginRewardXp: number;
+    daysLoggedIn: number;
   }) => void;
 }) {
   useEffect(() => {
-    if (loginState === "none" || !loginEventAt) return;
+    // A new day can begin in a tab with the modal already open (a reward, or
+    // a half-typed activity). Wait for it to close rather than replace it.
+    if (!showLoginMoment || isFlowOpen) return;
 
-    let lastShownEventAt: string | null = null;
-    try {
-      lastShownEventAt = sessionStorage.getItem(WELCOME_MESSAGE_LAST_EVENT_KEY);
-    } catch {
-      // If sessionStorage is unavailable, fall back to opening the modal.
-    }
-
-    if (lastShownEventAt === loginEventAt) return;
-
-    openWelcomeMessage({ loginState, loginStreak, loginRewardXp });
-
-    try {
-      sessionStorage.setItem(WELCOME_MESSAGE_LAST_EVENT_KEY, loginEventAt);
-    } catch {
-      // Ignore storage failures and keep app flow functional.
-    }
-  }, [loginState, loginStreak, loginEventAt, loginRewardXp, openWelcomeMessage]);
+    openWelcomeMessage({ loginState, loginStreak, loginRewardXp, daysLoggedIn });
+    // Marked on open, not on close, so reloading doesn't repeat it.
+    markLoginMomentSeen();
+  }, [
+    showLoginMoment,
+    markLoginMomentSeen,
+    isFlowOpen,
+    loginState,
+    loginStreak,
+    loginRewardXp,
+    daysLoggedIn,
+    openWelcomeMessage,
+  ]);
 }
 
 function useAutoStopCompletionEffect({
@@ -210,8 +213,10 @@ export function useActivityInput() {
     fetchActivities,
     loginState,
     loginStreak,
-    loginEventAt,
     loginRewardXp,
+    daysLoggedIn,
+    showLoginMoment,
+    markLoginMomentSeen,
     player,
     freeTimerLimitSeconds,
   } = useGame();
@@ -305,10 +310,13 @@ export function useActivityInput() {
   }, []);
 
   useWelcomeMessageEffect({
+    showLoginMoment,
+    markLoginMomentSeen,
+    isFlowOpen: flowState.isOpen,
     loginState,
     loginStreak,
-    loginEventAt,
     loginRewardXp,
+    daysLoggedIn,
     openWelcomeMessage,
   });
 
