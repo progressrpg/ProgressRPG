@@ -190,7 +190,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 ### API
 - `fetch_info` and `record_visit` add `days_logged_in` and `show_login_moment`.
-- `POST /me/login_moment_seen/` sets today's logical date. Call it when the moment **opens**, so a reload does not repeat it.
+- `POST /me/login_moment_seen/` sets today's logical date. Call it when the **message** opens: a reload after that does not repeat it, and closing the page mid-fade does not lose the message.
 - Keep the internal `streak_reset` value: users never see it, and renaming it would couple the separate frontend and backend deploys.
 - Delete the unused backend message function rather than rewording it.
 
@@ -200,7 +200,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 - If the tutorial is open (new users, unseen steps), wait and show the moment when it closes.
 - **Animation:** place a fixed overlay with `backdrop-filter: grayscale(1)` over the page and fade its opacity to 0, then remove it.
 - *Alternative:* `filter: grayscale()` on the app container. Rejected, because a filter on a parent changes how `position: fixed` children are placed, which could shift the page layout.
-- Show the overlay from the first paint of the page, so it does not flash colour, then grey, then colour.
+- Show the overlay from the first paint of the page, including while the timer page's code loads (`LoginMomentHold`), so it does not flash colour, then grey, then colour.
 - Browsers without `backdrop-filter` skip the fade and show the message.
 - **Reduced motion:** use `useReducedMotion`. Skip the fade and open the message with the page already in colour.
 - Put the fade behind a `login_moment` feature flag, testers first. Copy and once-a-day fixes ship to everyone.
@@ -220,7 +220,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 ### Tasks
 1. ✅ **1.1** Replace the streak-reset copy, add `days_logged_in`, delete the unused backend messages.
 2. ✅ **1.2** Server-driven once-a-day gate (closes #809).
-3. **1.3** Greyscale-to-colour fade, skip and reduced motion, behind the flag.
+3. ✅ **1.3** Greyscale-to-colour fade, skip and reduced motion, behind the flag.
 4. **1.4** Tester feedback, then enable for all.
 
 ---

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
+import { useAppConfig } from '../hooks/useAppConfig';
 import { useBootstrapGameData } from '../hooks/useBootstrapGameData';
 import { useEventCallback } from '../hooks/useEventCallback';
 import { apiFetch } from "../utils/api";
@@ -74,6 +75,10 @@ export const GameProvider = ({ children }: ProviderProps): ReactElement => {
     gameSettings,
     onlineCount: initialOnlineCount,
   } = useBootstrapGameData();
+
+  // Fetched alongside the bootstrap so feature flags are normally known by the
+  // time the first page renders (the login moment waits for them).
+  useAppConfig();
 
 
   const [player, setPlayer] = useState<Player | null>(playerOnload);

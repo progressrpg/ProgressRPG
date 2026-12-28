@@ -10,6 +10,7 @@ import OnlineCountBadge from './components/OnlineCountBadge/OnlineCountBadge';
 import FeatureToggle from './components/FeatureToggle';
 import FeedbackWidget from './components/FeedbackWidget/FeedbackWidget';
 import TutorialModal from './components/TutorialModal/TutorialModal';
+import { TutorialOpenContext } from './context/tutorialOpenContext';
 import { useAuth } from './context/AuthContext';
 import { useGame } from './hooks/useGame';
 import { apiFetch } from './utils/api';
@@ -64,7 +65,9 @@ export default function AppContent(): React.ReactElement {
         />
       )}
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        <AppRoutes />
+        <TutorialOpenContext.Provider value={Boolean(tutorialOpen)}>
+          <AppRoutes />
+        </TutorialOpenContext.Provider>
       </main>
       <FeatureToggle flag="onlinePlayerCount" fallback={null}>
         <OnlineCountBadge />

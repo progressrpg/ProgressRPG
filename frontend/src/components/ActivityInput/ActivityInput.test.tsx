@@ -44,6 +44,10 @@ vi.mock('../../hooks/useGame', () => ({
   useGame: () => mockUseGame(),
 }));
 
+vi.mock('../LoginMoment/useLoginMoment', () => ({
+  useLoginMoment: () => ({ isFading: false, finishFade: vi.fn() }),
+}));
+
 vi.mock('../../hooks/useSupportFlow', () => ({
   useSupportFlow: (...args) => mockUseSupportFlow(...args),
 }));

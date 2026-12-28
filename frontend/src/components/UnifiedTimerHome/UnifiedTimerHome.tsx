@@ -6,6 +6,7 @@ import { formatDuration } from "../../utils/formatUtils";
 import Button from "../Button/Button";
 import AlertDialog from "../AlertDialog/AlertDialog";
 import EntitySearchInput from "../EntitySearchInput/EntitySearchInput";
+import LoginMomentFade from "../LoginMoment/LoginMomentFade";
 import SupportFlowModal from "../SupportFlow/SupportFlowModal";
 import TimerResultsPanel from "./TimerResultsPanel";
 import ModeSwitcher from "../ModeSwitcher/ModeSwitcher";
@@ -65,6 +66,8 @@ export default function UnifiedTimerHome() {
     openSupportMode,
     resultsData,
     exitResults,
+    isLoginFading,
+    finishLoginFade,
   } = useActivityInput();
 
   const defaultResults = useDefaultActivityEntries();
@@ -156,6 +159,7 @@ export default function UnifiedTimerHome() {
           />
         </section>
 
+        {isLoginFading && <LoginMomentFade onDone={finishLoginFade} />}
         <SupportFlowModal
           state={flowState}
           dispatch={flowDispatch}
@@ -356,6 +360,7 @@ export default function UnifiedTimerHome() {
         }}
       />
 
+      {isLoginFading && <LoginMomentFade onDone={finishLoginFade} />}
       <SupportFlowModal
         state={flowState}
         dispatch={flowDispatch}

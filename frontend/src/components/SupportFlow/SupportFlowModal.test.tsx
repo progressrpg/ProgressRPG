@@ -41,6 +41,7 @@ vi.mock("../../hooks/useGame", () => ({
 }));
 
 mockUseGame.mockReturnValue({
+  activityTimer: { status: "empty" },
   player: { is_premium: false, is_tester: false },
   fetchPlayerAndCharacter: vi.fn(),
 });
@@ -133,6 +134,15 @@ describe("SupportFlowModal", () => {
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.getByRole("dialog")).not.toHaveTextContent(/reset|lost|missed|streak/i);
     expect(screen.queryByText(/You earned/)).not.toBeInTheDocument();
+  });
+
+  it("offers Continue instead of Start when a timer is already going", async () => {
+    mockUseGame.mockReturnValueOnce({ activityTimer: { status: "paused" } });
+    const user = userEvent.setup();
+    render(<Fixture initialEvent="OPEN_WELCOME_MESSAGE" />);
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
   });
 
   it("opens activity reward screen", async () => {

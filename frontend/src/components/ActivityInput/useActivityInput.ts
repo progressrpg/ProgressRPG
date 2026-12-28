@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useGame } from "../../hooks/useGame";
 import { useEntitySearchCache } from "../../hooks/useEntitySearchCache";
+import { useLoginMoment } from "../LoginMoment/useLoginMoment";
 import { useSupportFlow } from "../../hooks/useSupportFlow";
 import { useFeatureFlag } from "../../hooks/useFeatureFlag";
 import { DAILY_GOALS_QUERY_KEY } from "../../hooks/usePlayer";
@@ -75,50 +76,6 @@ function parseCompletionResponse(completion: Awaited<ReturnType<ReturnType<typeo
     elapsedSeconds:
       completionRaw?.duration_seconds != null ? Number(completionRaw.duration_seconds) : fallbackElapsed,
   };
-}
-
-function useWelcomeMessageEffect({
-  showLoginMoment,
-  markLoginMomentSeen,
-  isFlowOpen,
-  loginState,
-  loginStreak,
-  loginRewardXp,
-  daysLoggedIn,
-  openWelcomeMessage,
-}: {
-  showLoginMoment: boolean;
-  markLoginMomentSeen: () => void;
-  isFlowOpen: boolean;
-  loginState: string;
-  loginStreak: number;
-  loginRewardXp: number;
-  daysLoggedIn: number;
-  openWelcomeMessage: (args: {
-    loginState: string;
-    loginStreak: number;
-    loginRewardXp: number;
-    daysLoggedIn: number;
-  }) => void;
-}) {
-  useEffect(() => {
-    // A new day can begin in a tab with the modal already open (a reward, or
-    // a half-typed activity). Wait for it to close rather than replace it.
-    if (!showLoginMoment || isFlowOpen) return;
-
-    openWelcomeMessage({ loginState, loginStreak, loginRewardXp, daysLoggedIn });
-    // Marked on open, not on close, so reloading doesn't repeat it.
-    markLoginMomentSeen();
-  }, [
-    showLoginMoment,
-    markLoginMomentSeen,
-    isFlowOpen,
-    loginState,
-    loginStreak,
-    loginRewardXp,
-    daysLoggedIn,
-    openWelcomeMessage,
-  ]);
 }
 
 function useAutoStopCompletionEffect({
@@ -211,12 +168,6 @@ export function useActivityInput() {
     fetchPlayerAndCharacter,
     fetchCharacterCurrent,
     fetchActivities,
-    loginState,
-    loginStreak,
-    loginRewardXp,
-    daysLoggedIn,
-    showLoginMoment,
-    markLoginMomentSeen,
     player,
     freeTimerLimitSeconds,
   } = useGame();
@@ -309,14 +260,8 @@ export function useActivityInput() {
     activityInputRef.current = node;
   }, []);
 
-  useWelcomeMessageEffect({
-    showLoginMoment,
-    markLoginMomentSeen,
+  const { isFading: isLoginFading, finishFade: finishLoginFade } = useLoginMoment({
     isFlowOpen: flowState.isOpen,
-    loginState,
-    loginStreak,
-    loginRewardXp,
-    daysLoggedIn,
     openWelcomeMessage,
   });
 
@@ -632,6 +577,8 @@ export function useActivityInput() {
   }, [elapsed, isActive, limitSeconds]);
 
   return {
+    isLoginFading,
+    finishLoginFade,
     name,
     setName,
     setActivityInputRef,

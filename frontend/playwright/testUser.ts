@@ -50,6 +50,7 @@ export const TIMER_SUITE_SLUGS = [
   'a11y-tasks-edit',
   'accessibility',
   'auth-logout',
+  'login-moment',
   'tasks-core-loop',
   'tasks-projects',
   'timer',

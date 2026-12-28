@@ -1,0 +1,47 @@
+@use '../../styles/base/variables' as v;
+
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: v.$z-index-overlay;
+}
+
+// Greys out whatever is behind it, Skip button included, and adds no colour of
+// its own. A `filter` on the app container would do the same but would also
+// change how `position: fixed` children are placed.
+%grey-layer {
+  inset: 0;
+  -webkit-backdrop-filter: grayscale(1);
+  backdrop-filter: grayscale(1);
+  pointer-events: none;
+}
+
+.hold {
+  @extend %grey-layer;
+  position: fixed;
+  z-index: v.$z-index-overlay;
+}
+
+.grey {
+  @extend %grey-layer;
+  position: absolute;
+  // Duration is set inline, from the same constant that ends the fade.
+  animation: fadeToColour ease-in-out forwards;
+}
+
+.skip {
+  position: absolute;
+  bottom: 2rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+@keyframes fadeToColour {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}

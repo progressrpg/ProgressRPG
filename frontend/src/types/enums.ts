@@ -24,6 +24,7 @@ export type FeatureFlagKey =
   | "onlinePlayerCount"
   | "unified_homepage"
   | "results_mode"
+  | "login_moment"
   | "map"
   | "dailyGoalsBadge";
 

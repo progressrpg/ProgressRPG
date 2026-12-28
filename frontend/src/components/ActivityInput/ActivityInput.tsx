@@ -6,6 +6,7 @@ import AlertDialog from "../AlertDialog/AlertDialog";
 import EntitySearchInput from "../EntitySearchInput/EntitySearchInput";
 import styles from "./ActivityInput.module.scss";
 import { useActivityInput } from "./useActivityInput";
+import LoginMomentFade from "../LoginMoment/LoginMomentFade";
 import SupportFlowModal from "../SupportFlow/SupportFlowModal";
 import { formatDuration } from "../../utils/formatUtils";
 
@@ -27,6 +28,8 @@ export default function ActivityInput() {
     handleCreateActivity,
     submitAndOpenSupport,
     openSupportMode,
+    isLoginFading,
+    finishLoginFade,
   } = useActivityInput();
 
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
@@ -118,6 +121,7 @@ export default function ActivityInput() {
         }}
       />
 
+      {isLoginFading && <LoginMomentFade onDone={finishLoginFade} />}
       <SupportFlowModal
         state={flowState}
         dispatch={flowDispatch}

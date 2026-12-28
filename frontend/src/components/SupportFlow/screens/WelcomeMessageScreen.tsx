@@ -2,6 +2,7 @@
 import React from "react";
 import Button from "../../Button/Button";
 import ButtonFrame from "../../Button/ButtonFrame";
+import { useGame } from "../../../hooks/useGame";
 
 interface WelcomeMessageScreenProps {
   loginState?: string;
@@ -37,6 +38,8 @@ export default function WelcomeMessageScreen({
   onStart,
   onSupport,
 }: WelcomeMessageScreenProps) {
+  const { activityTimer } = useGame();
+  const hasSession = ["active", "paused", "waiting"].includes(activityTimer.status);
   const message = getWelcomeMessage(loginState, loginStreak, daysLoggedIn);
 
   return (
@@ -44,7 +47,7 @@ export default function WelcomeMessageScreen({
       <p>{message}</p>
       {Number(loginRewardXp) > 0 ? <p>You earned +{loginRewardXp} XP from today's login.</p> : null}
       <ButtonFrame>
-        <Button onClick={onStart}>Start</Button>
+        <Button onClick={onStart}>{hasSession ? "Continue" : "Start"}</Button>
         <Button onClick={onSupport}>Get support</Button>
       </ButtonFrame>
     </div>

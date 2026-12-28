@@ -15,6 +15,7 @@ const featureFlags: Record<FeatureFlagKey, FeatureFlagValue> = {
   onlinePlayerCount: ['testers'],
   unified_homepage: [],
   results_mode: [],
+  login_moment: ['testers'],
   map: ['testers'],
   dailyGoalsBadge: ['testers'],
 };

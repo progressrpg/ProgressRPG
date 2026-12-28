@@ -20,6 +20,10 @@ vi.mock('../../hooks/useGame', () => ({
   useGame: () => mockUseGame(),
 }));
 
+vi.mock('../LoginMoment/useLoginMoment', () => ({
+  useLoginMoment: () => ({ isFading: false, finishFade: vi.fn() }),
+}));
+
 vi.mock('../../hooks/useSupportFlow', () => ({
   useSupportFlow: (...args: unknown[]) => mockUseSupportFlow(...args),
 }));
@@ -104,72 +108,6 @@ describe('useActivityInput unified handlers', () => {
     });
 
     mockGame();
-  });
-
-  describe('welcome message', () => {
-    const openWelcomeMessage = vi.fn();
-    const markLoginMomentSeen = vi.fn();
-
-    function mockFlow(isOpen: boolean) {
-      mockUseSupportFlow.mockReturnValue({
-        openWelcomeMessage,
-        openActivityReward: vi.fn(),
-        openSupportMode: vi.fn(),
-        flowState: { isOpen },
-        flowDispatch: vi.fn(),
-        handleConfirmActivity: vi.fn(),
-      });
-    }
-
-    function mockLogin(showLoginMoment: boolean) {
-      mockGame({}, {
-        loginState: 'streak_reset',
-        loginStreak: 1,
-        loginRewardXp: 10,
-        daysLoggedIn: 23,
-        showLoginMoment,
-        markLoginMomentSeen,
-      });
-    }
-
-    beforeEach(() => {
-      openWelcomeMessage.mockReset();
-      markLoginMomentSeen.mockReset();
-      mockFlow(false);
-    });
-
-    it('opens and is marked seen when the server says it is due', () => {
-      mockLogin(true);
-      renderHook(() => useActivityInput());
-
-      expect(openWelcomeMessage).toHaveBeenCalledExactlyOnceWith({
-        loginState: 'streak_reset',
-        loginStreak: 1,
-        loginRewardXp: 10,
-        daysLoggedIn: 23,
-      });
-      expect(markLoginMomentSeen).toHaveBeenCalledOnce();
-    });
-
-    it('stays closed once seen today', () => {
-      mockLogin(false);
-      renderHook(() => useActivityInput());
-
-      expect(openWelcomeMessage).not.toHaveBeenCalled();
-      expect(markLoginMomentSeen).not.toHaveBeenCalled();
-    });
-
-    it('waits for an already-open modal to close instead of replacing it', () => {
-      mockLogin(true);
-      mockFlow(true);
-      const { rerender } = renderHook(() => useActivityInput());
-      expect(openWelcomeMessage).not.toHaveBeenCalled();
-      expect(markLoginMomentSeen).not.toHaveBeenCalled();
-
-      mockFlow(false);
-      rerender();
-      expect(openWelcomeMessage).toHaveBeenCalledOnce();
-    });
   });
 
   it('handleBlankStart starts a timer with allowBlank and no text', async () => {

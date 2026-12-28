@@ -65,6 +65,10 @@ vi.mock('react-router', () => ({
   useNavigate: () => navigate,
 }));
 
+vi.mock('../LoginMoment/useLoginMoment', () => ({
+  useLoginMoment: () => ({ isFading: false, finishFade: vi.fn() }),
+}));
+
 vi.mock('../../hooks/useSupportFlow', () => ({
   useSupportFlow: (...args: unknown[]) => mockUseSupportFlow(...args),
 }));
