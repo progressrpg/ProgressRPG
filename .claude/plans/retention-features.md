@@ -23,7 +23,7 @@ Related issues: #809 (welcome modal once per day, **open**, delivered by Phase 1
 - Opening the app counts as a login for streaks and daily XP.
 - Past timer activity fills in missing login days, once, with no XP.
 - The login moment plays by itself, with no tap. The charging sound **and its on/off setting** move to Phase 5.
-- Daily login XP stays as it is, including the return to base XP after a break. Milestone bonuses are added instead (Phase 3).
+- Daily login XP stays as it is, including the return to base XP after a break. Bonuses for **reaching** streak milestones are added instead (Phase 3). Repairing a broken streak is out of scope.
 
 **Phase 0 was not in the brief, but everything else depends on it.** The app currently records a login only when someone submits their password. "Remember me" sessions last 30 days, so someone who opens the app every day can have a broken streak, get no login moment, and be emailed on days they were here.
 
@@ -481,8 +481,14 @@ Questions 1, 2, 3 and 5 are answered; see "Decisions from review". Original numb
 9. Do you want a holdout, such as skipping 10% of reminders at random? It is the only way to show reminders cause returns, but some people would miss emails they asked for. *Recommended: not at launch.*
 10. How long should reminder send and click records be kept? *Recommended: 12 months.*
 11. Can someone qualified check the privacy wording and email consent rules, especially before any offers go out by email?
-
-13. Milestone bonuses: does "a streak of 5" mean **reaching** 5 days (assumed here), or **repairing** a 5-day streak after a missed day? Repairing is a different feature and needs its own rules. Also, which milestones and how much XP? *Recommended: 5, 10 and 30 days, starting at +50 XP for 5.*
+13. Which milestones pay a bonus, and how much XP? *Recommended: 5, 10 and 30 days at +50, +100 and +300 XP, then +300 every further 30 days.*
+14. Can people turn the login moment off for good, not just skip it? *Recommended: yes, a switch on the Preferences tab.*
+15. Should the login moment play if a timer is already running? *Recommended: no, show it on the next visit that day without one.*
+16. When should the app first offer reminders? *Recommended: on the third day someone visits, not the first.*
+17. Should people choose which weekday a weekly reminder arrives? *Recommended: yes, default to the day they set it up.*
+18. When reminders pause, should one last email say so? *Recommended: no, just go quiet.*
+19. Who are reminders from, and can people reply? The current sender is a no-reply address. *Recommended: from Duncan, with replies going to support.*
+20. What result would make this a success? *Recommended: more new users visiting on 3 or more days in their second week.*
 
 **Later**
 
