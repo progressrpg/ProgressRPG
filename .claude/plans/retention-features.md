@@ -161,9 +161,9 @@ Each user-day falls into one reporting group, derived from existing rows:
 - **Backfill:** use `bulk_create` so the XP signal does not fire. `timestamp` is `auto_now_add`, so set it with a follow-up update.
 
 ### Tasks
-1. **0.1** Add `UserLogin.source`, `record_daily_visit`, and the call in `fetch_info`.
-2. **0.2** Add `record_visit` and the open-tab day rollover.
-3. **0.3** Backfill migration.
+1. ✅ **0.1** Add `UserLogin.source`, `record_daily_visit`, and the call in `fetch_info`.
+2. ✅ **0.2** Add `record_visit` and the open-tab day rollover.
+3. ✅ **0.3** Backfill migration. It skips the player's current day, so their next visit still earns XP.
 
 ---
 
