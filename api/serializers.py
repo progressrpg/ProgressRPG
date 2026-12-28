@@ -14,7 +14,15 @@ from rest_framework_simplejwt.serializers import (
 from rest_framework_simplejwt.tokens import RefreshToken, Token
 
 from core.models import Announcement, GameSettings
-from users.models import Player, InviteCode, UserLogin, Waitlist
+from users.models import (
+    InviteCode,
+    Player,
+    ReminderEmail,
+    ReminderSchedule,
+    UserLogin,
+    Waitlist,
+)
+from users.reminder_copy import SUBJECTS
 from users.services.registration_services import (
     ensure_player_setup_for_user,
     verified_user_count,
@@ -238,11 +246,51 @@ class DownloadUserDataCharacterSerializer(serializers.Serializer):
     total_activities = serializers.IntegerField()
 
 
+class ReminderSettingsSerializer(serializers.ModelSerializer):
+    timezone = serializers.CharField(source="user.timezone", read_only=True)
+    paused = serializers.SerializerMethodField()
+    notice_seen = serializers.SerializerMethodField()
+
+    def get_paused(self, obj) -> bool:
+        return obj.paused_at is not None
+
+    def get_notice_seen(self, obj) -> bool:
+        return obj.notice_seen_at is not None
+
+    class Meta:
+        model = ReminderSchedule
+        fields = [
+            "enabled",
+            "interval_days",
+            "weekday",
+            "send_time",
+            "timezone",
+            "next_send_at",
+            "paused",
+            "notice_seen",
+        ]
+        read_only_fields = ["next_send_at"]
+
+
+class DownloadUserDataReminderSerializer(serializers.ModelSerializer):
+    subject = serializers.SerializerMethodField()
+
+    def get_subject(self, obj) -> str:
+        # The wording may since have been retired; its ID is still theirs.
+        return SUBJECTS.get(obj.subject_variant, obj.subject_variant)
+
+    class Meta:
+        model = ReminderEmail
+        fields = ["logical_date", "subject", "sent_at", "clicked_at"]
+
+
 class DownloadUserDataResponseSerializer(serializers.Serializer):
     email = serializers.EmailField()
     player = DownloadUserDataPlayerSerializer()
     activities = serializers.ListField(child=serializers.JSONField())
     character = DownloadUserDataCharacterSerializer()
+    reminder_settings = ReminderSettingsSerializer(allow_null=True)
+    reminder_emails = DownloadUserDataReminderSerializer(many=True)
 
 
 class DeleteAccountResponseSerializer(serializers.Serializer):

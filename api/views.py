@@ -53,7 +53,9 @@ from api.serializers import (
     ConfirmEmailAlreadyConfirmedSerializer,
     FetchInfoResponseSerializer,
     LoginPayloadSerializer,
+    DownloadUserDataReminderSerializer,
     DownloadUserDataResponseSerializer,
+    ReminderSettingsSerializer,
     DeleteAccountResponseSerializer,
     GameSettingsSerializer,
     WaitlistSignupRequestSerializer,
@@ -90,9 +92,9 @@ from users.services.login_services import (
 
 from progression.serializers import PlayerActivitySerializer
 
-from users.models import Player, TutorialStep, Waitlist
+from users.models import Player, ReminderSchedule, TutorialStep, Waitlist
 from users.serializers import PlayerSerializer, TutorialStepSerializer
-from users.services import waitlist_service
+from users.services import reminder_service, waitlist_service
 from users.services.registration_services import verified_user_count
 from users.utils import send_email_to_users
 
@@ -378,6 +380,10 @@ class MeViewSet(viewsets.ViewSet):
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if "timezone" in serializer.validated_data:
+            # The serializer leaves a plain string here; reload the real zone.
+            request.user.refresh_from_db(fields=["timezone"])
+            reminder_service.handle_timezone_change(request.user)
 
         return Response(UserSerializer(request.user).data)
 
@@ -576,6 +582,57 @@ class MeViewSet(viewsets.ViewSet):
         """
         record_daily_visit(request.user)
         return Response(get_login_payload(request.user))
+
+    def _reminder_schedule(self, user):
+        """The user's schedule, or None if reminders aren't live for them."""
+        if not reminder_service.reminders_live_for(user):
+            return None
+        reminder_service.handle_visit(user)
+        return ReminderSchedule.objects.select_related("user").get(user=user)
+
+    @extend_schema(
+        request=ReminderSettingsSerializer,
+        responses=inline_serializer(
+            name="ReminderSettingsResponse",
+            fields={"reminders": ReminderSettingsSerializer(allow_null=True)},
+        ),
+    )
+    @action(detail=False, methods=["get", "patch"])
+    def reminder_settings(self, request):
+        """
+        When this user gets reminder emails. `reminders` is null while the
+        feature is off for them, so the frontend knows to hide the section.
+        """
+        schedule = self._reminder_schedule(request.user)
+
+        if request.method == "PATCH":
+            if schedule is None:
+                return Response(
+                    {"detail": "Reminder emails are temporarily unavailable."},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            serializer = ReminderSettingsSerializer(
+                schedule, data=request.data, partial=True
+            )
+            serializer.is_valid(raise_exception=True)
+            reminder_service.update_settings(schedule, serializer.validated_data)
+
+        return Response(
+            {
+                "reminders": (
+                    ReminderSettingsSerializer(schedule).data if schedule else None
+                )
+            }
+        )
+
+    @extend_schema(request=None, responses={204: None})
+    @action(detail=False, methods=["post"])
+    def reminder_notice_seen(self, request):
+        """Record that the user has been told about reminder emails."""
+        schedule = self._reminder_schedule(request.user)
+        if schedule is not None:
+            reminder_service.mark_notice_seen(schedule)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(request=None, responses={204: None})
     @action(detail=False, methods=["post"])
@@ -1004,6 +1061,7 @@ class DownloadUserDataAPIView(APIView):
         active_link = player.active_link
         character_obj = active_link.character if active_link else None
 
+        schedule = ReminderSchedule.objects.filter(user=user).first()
         activities_json = PlayerActivitySerializer(
             player.activities.all(), many=True
         ).data
@@ -1030,6 +1088,12 @@ class DownloadUserDataAPIView(APIView):
                 if character_obj
                 else None
             ),
+            "reminder_settings": (
+                ReminderSettingsSerializer(schedule).data if schedule else None
+            ),
+            "reminder_emails": DownloadUserDataReminderSerializer(
+                user.reminder_emails.filter(sent_at__isnull=False), many=True
+            ).data,
         }
 
         logger.info(
@@ -1123,4 +1187,25 @@ class ReminderUnsubscribeOneClickAPIView(APIView):
     @extend_schema(request=None, responses={204: None})
     def post(self, request, token):
         unsubscribe(token)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ReminderClickAPIView(APIView):
+    """
+    Record that a reminder email's link was opened. The key is no login and
+    grants nothing. Always 204, for the same reasons as unsubscribing.
+    """
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=inline_serializer(
+            name="ReminderClickRequest",
+            fields={"key": drf_serializers.CharField()},
+        ),
+        responses={204: None},
+    )
+    def post(self, request):
+        reminder_service.record_click(str(request.data.get("key") or ""))
         return Response(status=status.HTTP_204_NO_CONTENT)

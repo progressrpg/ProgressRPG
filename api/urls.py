@@ -19,6 +19,7 @@ from .views import (
     WaitlistSignupAPIView,
     RegistrationStatusAPIView,
     WaitlistJoinAPIView,
+    ReminderClickAPIView,
     ReminderUnsubscribeAPIView,
     ReminderUnsubscribeOneClickAPIView,
 )
@@ -114,6 +115,7 @@ urlpatterns = [
     ),
     path("waitlist_join/", WaitlistJoinAPIView.as_view(), name="waitlist_join"),
     # Used from emails, so none of these need a login
+    path("reminders/click/", ReminderClickAPIView.as_view(), name="reminder_click"),
     path(
         "reminders/unsubscribe/",
         ReminderUnsubscribeAPIView.as_view(),

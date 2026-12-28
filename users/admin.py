@@ -11,6 +11,8 @@ from .models import (
     CustomUser,
     Player,
     PlayerCurrency,
+    ReminderEmail,
+    ReminderSchedule,
     UserLogin,
     InviteCode,
     TutorialStep,
@@ -529,3 +531,37 @@ class PlayerCurrencyAdmin(admin.ModelAdmin):
         "currency__name",
     ]
     readonly_fields = ["balance"]
+
+
+@admin.register(ReminderSchedule)
+class ReminderScheduleAdmin(admin.ModelAdmin):
+    list_display = ["user", "enabled", "interval_days", "next_send_at", "paused_at"]
+    list_filter = ["enabled", "interval_days"]
+    search_fields = ["user__email"]
+    # Look, don't edit: changing one field without recalculating next_send_at
+    # would leave them disagreeing.
+    readonly_fields = [field.name for field in ReminderSchedule._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(ReminderEmail)
+class ReminderEmailAdmin(admin.ModelAdmin):
+    list_display = [
+        "user",
+        "logical_date",
+        "subject_variant",
+        "body_variant",
+        "sent_at",
+        "clicked_at",
+    ]
+    list_filter = ["subject_variant", "body_variant", "sent_at"]
+    search_fields = ["user__email"]
+    exclude = ["key"]
+    readonly_fields = [
+        field.name for field in ReminderEmail._meta.fields if field.name != "key"
+    ]
+
+    def has_add_permission(self, request):
+        return False

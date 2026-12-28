@@ -253,7 +253,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 | `clicked_at` | First click only |
 
 **Other fields**
-- `GameSettings.reminder_emails_enabled` (default off) and `reminder_pause_after_days` (default 14). Add both to the admin `fieldsets`; the existing inactivity field was missed there at first.
+- `GameSettings.reminder_emails_rollout` (off, testers or everyone; default off, so testers can go first) and `reminder_pause_after_days` (default 14). Add both to the admin `fieldsets`; the existing inactivity field was missed there at first.
 - `CustomUser.email_unsubscribe_token`: nullable, unique, created when first needed. Separate from the click key, so old unsubscribe links survive pruning of reminder rows, and the inactivity email can use it too.
 
 *Alternative:* store schedule fields as dynamic preferences. Rejected, because the scan needs an indexed query and that API handles only booleans.
@@ -303,12 +303,13 @@ Each user-day falls into one reporting group, derived from existing rows:
 | `POST /reminders/unsubscribe/<token>/` | Token | For the mail client's one-click button |
 
 - Click and unsubscribe must keep working when reminders are globally off.
-- Add `List-Unsubscribe` and `List-Unsubscribe-Post` headers. They need the public **API** address, and I found no setting for one, so a new environment variable is likely.
+- Add `List-Unsubscribe` and `List-Unsubscribe-Post` headers. They need the public **API** address, so `PUBLIC_API_URL` must be set on the Celery worker. Without it the one-click button is left out.
 - Email unsubscribe turns off reminders **and** the inactivity email.
-- Changing `timezone` or `day_start_time` through `/me/user_settings/` must also recompute `next_send_at`.
+- Changing `timezone` through `/me/user_settings/` also recomputes `next_send_at`. `day_start_time` does not affect it: slots are calendar dates and times, and the logical day is worked out when each comes due.
+- `POST /me/reminder_notice_seen/` starts the schedule. Reminders count from the last visit or settings change, so the first arrives `interval_days` later.
 
 ### Frontend
-- "Reminders" section on the Preferences tab: on/off, frequency, time, the time zone in use, and next send time. When paused, say "Paused while you were away" with a resume button.
+- "Reminders" section on the Preferences tab: on/off, frequency, time, the time zone in use, and next send time. No resume button: opening the app already ends a pause, so nobody can see one.
 - For weekly reminders, show a weekday picker.
 - `/unsubscribe/:token` page with one **button**. Never unsubscribe on page load, because scanners open links.
 - The one-off notice described in "On by default", with "Change" and "Turn off" actions.
@@ -338,6 +339,7 @@ Each user-day falls into one reporting group, derived from existing rows:
 - **Account:** wipe and data download cover the new rows.
 
 ### Risks
+- **Account deletion bug (existing):** `DeleteAccountAPIView` sets `pending_deletion`, but the field is `pending_delete`, so `perform_account_wipe` never picks anyone up. Signing back in does not clear `delete_at` either, although the email says it cancels deletion. Reminders exclude anyone with `delete_at` set, so nobody waiting for deletion is emailed. Fix both parts together before launch.
 - **Unwanted email:** people who never asked are more likely to mark reminders as spam. Watch unsubscribe and complaint rates from day one, and enable for testers first.
 - **Morning bursts:** most users will stay on 09:00, and the single worker also runs timer jobs every 30 seconds. Keep one task per email, watch queue delay, and check Resend's current limits before launch.
 - **Resend click tracking:** if enabled, it rewrites links and adds a second tracker. Confirm it is off.
@@ -347,12 +349,12 @@ Each user-day falls into one reporting group, derived from existing rows:
 
 ### Tasks
 1. ✅ **2.1** Inactivity email: neutral copy, unsubscribe token, endpoints, page and headers. *Worth shipping even without the rest.*
-2. **2.2** Reminder models, `GameSettings` fields, admin, account wipe and data download.
-3. **2.3** Next-slot calculation with its tests. No sending yet.
-4. **2.4** Settings API, plus recompute on time zone and day-start changes.
-5. **2.5** Copy file, templates and send task.
-6. **2.6** Scan, auto-pause, resume, record pruning, inactivity hand-over and Beat entry. Switch stays off.
-7. **2.7** Click endpoint and frontend key handling.
+2. ✅ **2.2** Reminder models, `GameSettings` fields, admin, account wipe and data download.
+3. ✅ **2.3** Next-slot calculation with its tests. No sending yet.
+4. ✅ **2.4** Settings API, plus recompute on time zone and day-start changes.
+5. ✅ **2.5** Copy file, templates and send task.
+6. ✅ **2.6** Scan, auto-pause, resume, record pruning, inactivity hand-over and Beat entry. Switch stays off.
+7. **2.7** Click endpoint (✅ done) and frontend key handling.
 8. **2.8** Preferences section, and the first-time notice with schedule creation on visit.
 9. **2.9** Privacy policy and consent check (question 11), then a staging test with real inboxes.
 10. **2.10** Enable for testers, then everyone.

@@ -40,4 +40,11 @@ class InactivityReminderEmails(BooleanPreference):
         # - no point exposing the toggle before the feature can do anything.
         from core.models import GameSettings
 
-        return GameSettings.current().inactivity_reminders_enabled_from is not None
+        game_settings = GameSettings.current()
+        return (
+            game_settings.inactivity_reminders_enabled_from is not None
+            # Scheduled reminders have replaced this email, and have their own
+            # settings.
+            and game_settings.reminder_emails_rollout
+            != GameSettings.ReminderRollout.ALL
+        )

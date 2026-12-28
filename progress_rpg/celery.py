@@ -65,6 +65,14 @@ app.conf.beat_schedule = {
         "task": "users.tasks.send_inactivity_reminders",
         "schedule": crontab(hour=9, minute=0),  # daily
     },
+    "queue_due_reminder_emails": {
+        "task": "users.tasks.queue_due_reminder_emails",
+        "schedule": 300.0,  # every 5 minutes
+    },
+    "prune_reminder_emails": {
+        "task": "users.tasks.prune_reminder_emails",
+        "schedule": crontab(hour=4, minute=45),  # daily, off-peak
+    },
     "generate_character_days_1am": {
         "task": "character.tasks.generate_character_days",
         "schedule": crontab(hour=1, minute=0),

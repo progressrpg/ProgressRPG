@@ -13,7 +13,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 import logging
 
-from .models import Player
+from .models import Player, ReminderSchedule
 from character.models import PlayerCharacterLink
 
 User = get_user_model()
@@ -78,6 +78,8 @@ def perform_account_wipe():
         player.active_connections = 0
         player.is_online = False
         user.logins.all().delete()
+        user.reminder_emails.all().delete()
+        ReminderSchedule.objects.filter(user=user).delete()
         player.activities.all().delete()
         player.skills.all().delete()
         player.projects.all().delete()
@@ -147,6 +149,32 @@ def send_inactivity_reminders():
     logger.info(
         f"[INACTIVITY REMINDER TASK] Sent {count} inactivity reminder email(s)."
     )
+    return count
+
+
+@shared_task
+def queue_due_reminder_emails():
+    from users.services import reminder_service
+
+    count = reminder_service.queue_due_reminders()
+    if count:
+        logger.info(f"[REMINDERS] Queued {count} reminder email(s).")
+    return count
+
+
+@shared_task(autoretry_for=(Exception,), retry_backoff=60, max_retries=3)
+def send_reminder_email_task(reminder_id):
+    from users.services import reminder_service
+
+    return reminder_service.send_reminder(reminder_id)
+
+
+@shared_task
+def prune_reminder_emails():
+    from users.services import reminder_service
+
+    count = reminder_service.prune_old_reminders()
+    logger.info(f"[REMINDERS] Deleted {count} reminder record(s) over a year old.")
     return count
 
 

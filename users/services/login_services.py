@@ -18,6 +18,21 @@ LOGIN_REWARD_MAX_XP = 20
 
 def record_daily_visit(user) -> bool:
     """
+    Everything opening the app does: count today's login, and create or
+    resume the user's reminder schedule. Returns True if this call recorded
+    the day's first login.
+    """
+    from users.services import reminder_service
+
+    is_first = _record_daily_login(user)
+    # Not only on the first login of the day: after typing a password that has
+    # already been recorded by the time the app opens.
+    reminder_service.handle_visit(user)
+    return is_first
+
+
+def _record_daily_login(user) -> bool:
+    """
     Count opening the app as a login, at most once per logical day.
 
     Remembered sessions last for weeks without a password login, so without

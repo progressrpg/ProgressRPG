@@ -88,6 +88,7 @@ def send_due_reminders() -> int:
     or suppress a duplicate one - accepted here in exchange for not needing
     a model/field per reminder category.
 
+    No-op for anyone covered by scheduled reminders (reminder_service).
     No-op while `GameSettings.inactivity_reminders_enabled_from` is unset
     (rollout is opt-in, mirroring the waitlist nudge cutoff). Users already
     past the threshold with no activity since before that cutoff are
@@ -96,13 +97,18 @@ def send_due_reminders() -> int:
     """
     from core.models import GameSettings
 
-    cutoff = GameSettings.current().inactivity_reminders_enabled_from
-    if cutoff is None:
+    game_settings = GameSettings.current()
+    cutoff = game_settings.inactivity_reminders_enabled_from
+    # Scheduled reminders replace this email, so nobody can get both.
+    rollout = game_settings.reminder_emails_rollout
+    if cutoff is None or rollout == GameSettings.ReminderRollout.ALL:
         return 0
 
     now = timezone.now()
 
     candidates = User.objects.filter(is_active=True, pending_delete=False)
+    if rollout == GameSettings.ReminderRollout.TESTERS:
+        candidates = candidates.exclude(groups__name="Testers")
 
     sent_count = 0
     for user in candidates.iterator():

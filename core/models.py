@@ -130,6 +130,25 @@ class GameSettings(models.Model):
     # don't get burst-emailed the moment it's turned on.
     inactivity_reminders_enabled_from = models.DateTimeField(null=True, blank=True)
 
+    class ReminderRollout(models.TextChoices):
+        OFF = "off", "Off"
+        TESTERS = "testers", "Testers only"
+        ALL = "all", "Everyone"
+
+    # Replaces the 7-day inactivity email for whoever it covers.
+    reminder_emails_rollout = models.CharField(
+        max_length=10,
+        choices=ReminderRollout.choices,
+        default=ReminderRollout.OFF,
+        db_default=ReminderRollout.OFF,
+        help_text="Who gets scheduled reminder emails.",
+    )
+    reminder_pause_after_days = models.PositiveIntegerField(
+        default=14,
+        db_default=14,
+        help_text="Pause someone's reminders after this many days without a visit.",
+    )
+
     class WaitlistSignupProvider(models.TextChoices):
         MAILCHIMP = "mailchimp", "Mailchimp"
         INTERNAL = "internal", "Internal"
@@ -187,6 +206,8 @@ class GameSettings(models.Model):
             errors["trial_period_days"] = "Must be non-negative."
         if self.registration_cap < 0:
             errors["registration_cap"] = "Must be non-negative."
+        if self.reminder_pause_after_days < 1:
+            errors["reminder_pause_after_days"] = "Must be at least 1."
         if errors:
             raise ValidationError(errors)
 

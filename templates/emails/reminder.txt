@@ -1,0 +1,14 @@
+{% autoescape off %}Hello,
+
+{{ body }}
+
+Open Progress RPG: {{ open_url }}
+
+Best wishes,
+Duncan (Founder, Progress RPG)
+
+Change how often you get these: {{ settings_url }}
+Turn them off: {{ unsubscribe_url }}
+
+© {{ current_year }} Progress RPG. All rights reserved.
+{% endautoescape %}

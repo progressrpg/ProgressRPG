@@ -48,5 +48,8 @@ def unsubscribe(token: str) -> bool:
     user = CustomUser.objects.filter(email_unsubscribe_token=token).first()
     if user is None:
         return False
+    from users.services import reminder_service
+
     user.preferences["notifications__inactivity_reminder_emails"] = False
+    reminder_service.turn_off(user)
     return True

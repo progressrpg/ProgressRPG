@@ -655,3 +655,83 @@ class PlayerCurrency(CurrencyAccountBase):
 
     class Meta:
         unique_together = ("player", "currency")
+
+
+class ReminderSchedule(models.Model):
+    """
+    When one user gets reminder emails. Created on their first visit once
+    reminders are live for them, never in bulk, so dormant accounts are not
+    suddenly emailed (see users.services.reminder_service).
+    """
+
+    class Interval(models.IntegerChoices):
+        DAILY = 1, "Every day"
+        TWO_DAYS = 2, "Every 2 days"
+        THREE_DAYS = 3, "Every 3 days"
+        WEEKLY = 7, "Every week"
+
+    class Weekday(models.IntegerChoices):
+        MONDAY = 0, "Monday"
+        TUESDAY = 1, "Tuesday"
+        WEDNESDAY = 2, "Wednesday"
+        THURSDAY = 3, "Thursday"
+        FRIDAY = 4, "Friday"
+        SATURDAY = 5, "Saturday"
+        SUNDAY = 6, "Sunday"
+
+    user = models.OneToOneField(
+        CustomUser, on_delete=models.CASCADE, related_name="reminder_schedule"
+    )
+    enabled = models.BooleanField(default=True)
+    interval_days = models.PositiveSmallIntegerField(
+        choices=Interval.choices, default=Interval.THREE_DAYS
+    )
+    # Weekly reminders only.
+    weekday = models.PositiveSmallIntegerField(
+        choices=Weekday.choices, null=True, blank=True
+    )
+    # Wall-clock time in the user's own timezone.
+    send_time = models.TimeField(default=time(9, 0))
+    # Null while off, paused, or before the notice has been seen.
+    next_send_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    paused_at = models.DateTimeField(null=True, blank=True)
+    # Reminders are on by default, so nothing is sent until the user has been
+    # told about them in the app.
+    notice_seen_at = models.DateTimeField(null=True, blank=True)
+    # Logical day the auto-pause clock last started afresh.
+    engaged_from = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Reminder schedule for user {self.user_id}"
+
+
+class ReminderEmail(models.Model):
+    """One reminder. The key only marks this row as clicked; it is no login."""
+
+    user = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="reminder_emails"
+    )
+    # The user's logical day this reminder belongs to.
+    logical_date = models.DateField()
+    key = models.CharField(max_length=64, unique=True, editable=False)
+    # IDs from users.reminder_copy.
+    subject_variant = models.CharField(max_length=40)
+    body_variant = models.CharField(max_length=40)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    # Set once the mail server has accepted it. Stays null if the user turned
+    # up, or turned reminders off, before it went out.
+    sent_at = models.DateTimeField(null=True, blank=True)
+    clicked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "logical_date"], name="one_reminder_per_user_per_day"
+            )
+        ]
+
+    def __str__(self):
+        return f"Reminder for user {self.user_id} on {self.logical_date}"

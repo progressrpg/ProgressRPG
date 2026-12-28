@@ -126,7 +126,13 @@ class GameSettingsAdmin(admin.ModelAdmin):
         ),
         (
             "Notifications",
-            {"fields": ("inactivity_reminders_enabled_from",)},
+            {
+                "fields": (
+                    "reminder_emails_rollout",
+                    "reminder_pause_after_days",
+                    "inactivity_reminders_enabled_from",
+                )
+            },
         ),
     )
 

@@ -107,6 +107,7 @@ DEBUG = os.getenv("DEBUG", "True") == "True"
 
 EMAIL_BACKEND = get_dev_email_backend()
 DEFAULT_FROM_EMAIL = "Progress RPG <noreply@progressrpg.com>"
+REMINDER_FROM_EMAIL = "Duncan at Progress RPG <noreply@progressrpg.com>"
 print("DEBUG:", DEBUG, file=sys.stderr)
 
 
