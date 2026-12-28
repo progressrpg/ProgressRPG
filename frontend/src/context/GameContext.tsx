@@ -141,6 +141,14 @@ export const GameProvider = ({ children }: ProviderProps): ReactElement => {
     }
   }, [onAuthReadyFetchPlayerAndCharacter, isAuthenticated, authLoading]);
 
+  // Recording the day's first login awards XP on the server, and the fetch
+  // above runs alongside it, so it may have read the player before the award.
+  useEffect(() => {
+    if (loginEventAt && loginRewardXp > 0) {
+      onAuthReadyFetchPlayerAndCharacter();
+    }
+  }, [onAuthReadyFetchPlayerAndCharacter, loginEventAt, loginRewardXp]);
+
   useEffect(() => {
     if (activityTimerInfo) {
       loadFromServer(activityTimerInfo, {

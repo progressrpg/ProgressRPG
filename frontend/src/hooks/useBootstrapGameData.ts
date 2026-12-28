@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { fetchInfo } from "../api/gameData";
+import { useCallback, useEffect, useState } from 'react';
+import { fetchInfo, recordVisit } from "../api/gameData";
 import { useAuth } from '../context/AuthContext';
 import type {
   Player,
@@ -7,6 +7,7 @@ import type {
   ActivityTimerApiData,
   PopulationCentre,
   XpModifier,
+  LoginPayload,
   LoginState,
   GameSettings,
 } from '../types';
@@ -23,6 +24,7 @@ export function useBootstrapGameData() {
   const [loginStreak, setLoginStreak] = useState<number>(0);
   const [loginEventAt, setLoginEventAt] = useState<string | null>(null);
   const [loginRewardXp, setLoginRewardXp] = useState<number>(0);
+  const [logicalDayEndsAt, setLogicalDayEndsAt] = useState<string | null>(null);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -30,6 +32,14 @@ export function useBootstrapGameData() {
   const [freeTimerLimitSeconds, setFreeTimerLimitSeconds] = useState<number>(1800);
   const [gameSettings, setGameSettings] = useState<GameSettings | null>(null);
   const [onlineCount, setOnlineCount] = useState<number>(0);
+
+  const applyLoginPayload = useCallback((payload: LoginPayload) => {
+    setLoginState(typeof payload.login_state === 'string' ? payload.login_state : 'none');
+    setLoginStreak(Number(payload.login_streak) || 0);
+    setLoginEventAt(payload.login_event_at || null);
+    setLoginRewardXp(Number(payload.login_reward_xp) || 0);
+    setLogicalDayEndsAt(payload.logical_day_ends_at || null);
+  }, []);
 
   useEffect(() => {
     if (authLoading) return;
@@ -40,6 +50,7 @@ export function useBootstrapGameData() {
         setLoginStreak(0);
         setLoginEventAt(null);
         setLoginRewardXp(0);
+        setLogicalDayEndsAt(null);
         setLoading(false);
       };
       resetToLoggedOutDefaults();
@@ -57,10 +68,7 @@ export function useBootstrapGameData() {
         setActivityTimerInfo(info.activity_timer);
         setPopulationCentreInfo(info.population_centre);
         setXpMods(info.xp_mods || []);
-        setLoginState(typeof info.login_state === 'string' ? info.login_state : 'none');
-        setLoginStreak(Number(info.login_streak) || 0);
-        setLoginEventAt(info.login_event_at || null);
-        setLoginRewardXp(Number(info.login_reward_xp) || 0);
+        applyLoginPayload(info);
         setAnnouncementUnreadCount(Number(info.announcement_unread_count) || 0);
         setBuildNumber(info.build_number);
         setGameSettings(info.game_settings ?? null);
@@ -75,7 +83,47 @@ export function useBootstrapGameData() {
     };
 
     fetchGameData();
-  }, [authLoading, isAuthenticated]);
+  }, [authLoading, isAuthenticated, applyLoginPayload]);
+
+  // A tab left open overnight never re-runs the bootstrap above, so returning
+  // to it after the player's day has ended has to record the visit itself.
+  // Only on return (visible/focus), never on a timer: an unattended tab isn't
+  // a visit.
+  useEffect(() => {
+    if (!isAuthenticated || !logicalDayEndsAt) return;
+
+    let inFlight = false;
+    let cancelled = false;
+
+    const recordVisitIfNewDay = async () => {
+      if (inFlight || document.visibilityState !== 'visible') return;
+      // A waking laptop is often focused before its network is back, and a
+      // failed request sends the player to the "unavailable" page.
+      if (!navigator.onLine) return;
+      if (Date.now() < new Date(logicalDayEndsAt).getTime()) return;
+
+      inFlight = true;
+      try {
+        const payload = await recordVisit();
+        if (!cancelled) applyLoginPayload(payload);
+      } catch (err) {
+        // Non-fatal: tried again the next time the tab is focused.
+        console.error('[Bootstrap] Error recording visit:', err);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    document.addEventListener('visibilitychange', recordVisitIfNewDay);
+    window.addEventListener('focus', recordVisitIfNewDay);
+    window.addEventListener('online', recordVisitIfNewDay);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', recordVisitIfNewDay);
+      window.removeEventListener('focus', recordVisitIfNewDay);
+      window.removeEventListener('online', recordVisitIfNewDay);
+    };
+  }, [isAuthenticated, logicalDayEndsAt, applyLoginPayload]);
 
   return {
     player,

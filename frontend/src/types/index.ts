@@ -16,6 +16,7 @@ export type {
   RegistrationStatus,
   GameSettings,
   FetchInfoResponse,
+  LoginPayload,
   AnnouncementListResponse,
   AnnouncementUnreadCountResponse,
   AnnouncementReadMutationResponse,

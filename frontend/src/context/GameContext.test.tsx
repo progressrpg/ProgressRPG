@@ -132,6 +132,36 @@ describe("GameProvider", () => {
     expect(screen.getByTestId("build-number")).toHaveTextContent("abc123");
   });
 
+  it("re-reads the player once the day's login XP has been awarded", async () => {
+    mockedUseAuth.mockReturnValue({ isAuthenticated: true, loading: false });
+    const activityTimerModule = await import("../hooks/useActivityTimer");
+    vi.mocked(activityTimerModule.default).mockReturnValue(baseActivityTimer);
+    mockedApiFetch.mockResolvedValue({ results: [] });
+    const playerFetches = () =>
+      mockedApiFetch.mock.calls.filter(([path]) => path === "/me/player/").length;
+
+    mockedUseBootstrapGameData.mockReturnValue(baseBootstrap);
+    const queryClient = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={queryClient}>
+        <GameProvider>
+          <Consumer />
+        </GameProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    await waitFor(() => expect(playerFetches()).toBe(1));
+
+    mockedUseBootstrapGameData.mockReturnValue({
+      ...baseBootstrap,
+      loginEventAt: "2026-01-02T09:00:00Z",
+      loginRewardXp: 12,
+    });
+    rerender(tree());
+
+    await waitFor(() => expect(playerFetches()).toBe(2));
+  });
+
   it("fetches player/character and activities once auth resolves as authenticated", async () => {
     mockedUseBootstrapGameData.mockReturnValue(baseBootstrap);
     mockedUseAuth.mockReturnValue({ isAuthenticated: true, loading: false });

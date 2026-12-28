@@ -1,5 +1,5 @@
-import { renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useBootstrapGameData } from "./useBootstrapGameData";
 
@@ -114,5 +114,92 @@ describe("useBootstrapGameData", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     expect(result.current.error).toBe("Something went wrong while loading game data.");
+  });
+
+  describe("when the tab is still open after the player's day ends", () => {
+    const loginFields = (dayEndsAt: string) => ({
+      login_state: "streak_continues",
+      login_streak: 3,
+      login_event_at: "2026-01-01T09:00:00Z",
+      login_reward_xp: 14,
+      logical_day_ends_at: dayEndsAt,
+    });
+    const PAST = new Date(Date.now() - 60_000).toISOString();
+    const FUTURE = new Date(Date.now() + 86_400_000).toISOString();
+
+    const visitCalls = () =>
+      mockApiFetch.mock.calls.filter(([path]) => path === "/me/record_visit/");
+
+    async function renderLoaded(dayEndsAt: string, visit: () => Promise<unknown>) {
+      mockUseAuth.mockReturnValue({ isAuthenticated: true, loading: false });
+      mockApiFetch.mockImplementation((path: string) =>
+        path === "/me/record_visit/"
+          ? visit()
+          : Promise.resolve({ player: null, ...loginFields(dayEndsAt) })
+      );
+      const { result } = renderHook(() => useBootstrapGameData());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      return result;
+    }
+
+    const focusTab = () => act(async () => { window.dispatchEvent(new Event("focus")); });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("records the visit on return, once, without going back to loading", async () => {
+      const result = await renderLoaded(PAST, () =>
+        Promise.resolve({
+          ...loginFields(FUTURE),
+          login_streak: 4,
+          login_event_at: "2026-01-02T09:00:00Z",
+        })
+      );
+      expect(visitCalls()).toHaveLength(0);
+
+      await focusTab();
+
+      expect(result.current.loginStreak).toBe(4);
+      expect(result.current.loginEventAt).toBe("2026-01-02T09:00:00Z");
+      expect(result.current.loading).toBe(false);
+
+      await focusTab();
+      expect(visitCalls()).toHaveLength(1);
+    });
+
+    it("does nothing while the same day is still running", async () => {
+      await renderLoaded(FUTURE, () => Promise.resolve(loginFields(FUTURE)));
+      await focusTab();
+      expect(visitCalls()).toHaveLength(0);
+    });
+
+    it("ignores a hidden or offline tab", async () => {
+      await renderLoaded(PAST, () => Promise.resolve(loginFields(FUTURE)));
+
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await focusTab();
+      visibility.mockReturnValue("visible");
+
+      const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      await focusTab();
+      expect(visitCalls()).toHaveLength(0);
+
+      online.mockReturnValue(true);
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(visitCalls()).toHaveLength(1);
+    });
+
+    it("keeps the current state and retries on the next focus if it fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const result = await renderLoaded(PAST, () => Promise.reject(new Error("nope")));
+
+      await focusTab();
+      expect(result.current.loginStreak).toBe(3);
+      expect(result.current.error).toBeNull();
+
+      await focusTab();
+      expect(visitCalls()).toHaveLength(2);
+    });
   });
 });

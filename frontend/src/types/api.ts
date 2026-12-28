@@ -91,8 +91,18 @@ export interface GameSettings {
   activity_search_includes_tasks: boolean;
 }
 
+/** Login fields shared by /fetch_info/ and POST /me/record_visit/ */
+export interface LoginPayload {
+  login_state: LoginState;
+  login_streak: number;
+  login_event_at: string | null;
+  login_reward_xp: number;
+  /** When the player's current day ends, in their own timezone and cutoff. */
+  logical_day_ends_at: string;
+}
+
 /** Bootstrap response from /fetch_info/ */
-export interface FetchInfoResponse {
+export interface FetchInfoResponse extends LoginPayload {
   success: boolean;
   message: string;
   build_number: string;
@@ -101,10 +111,6 @@ export interface FetchInfoResponse {
   activity_timer: ActivityTimerApiData | null;
   population_centre: PopulationCentre | null;
   xp_mods: XpModifier[];
-  login_state: LoginState;
-  login_streak: number;
-  login_event_at: string | null;
-  login_reward_xp: number;
   announcement_unread_count: number;
   free_timer_limit_seconds: number;
   game_settings: GameSettings;
